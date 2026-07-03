@@ -96,6 +96,120 @@ CRITICAL RULES FOR AUTONOMY:
    - Run the build/check command again to verify that the error has been successfully resolved. Repeat until the build compiles with zero errors.
 "#;
 
+fn format_system_message(content: &str) -> (String, &'static str, &'static str) {
+    if content.contains("File content for") {
+        let path = content.split("File content for ").nth(1)
+            .and_then(|s| s.split(':').next())
+            .map(|s| s.split(' ').next().unwrap_or(s))
+            .unwrap_or("file");
+        (format!("Read file {}", path), "file", "var(--accent)")
+    } else if content.contains("Command executed with status:") {
+        let status = if content.contains("Success") { "Success" } else { "Failed" };
+        let cmd = content.split("Stdout:").next()
+            .map(|s| s.replace("Command executed with status: Success", "").replace("Command executed with status: Failed", ""))
+            .unwrap_or_default();
+        let cmd_trimmed = cmd.trim();
+        let label = if !cmd_trimmed.is_empty() {
+            format!("Ran `{}` ({})", cmd_trimmed, status)
+        } else {
+            format!("Ran command ({})", status)
+        };
+        (label, "code", "var(--accent2)")
+    } else if content.contains("Project files:") {
+        ("Scanned project structure".to_string(), "folder", "var(--orange)")
+    } else if content.contains("Successfully proposed diff for") {
+        let file = content.split("Successfully proposed diff for ").nth(1)
+            .and_then(|s| s.split(' ').next())
+            .map(|s| s.trim_end_matches('.'))
+            .unwrap_or("file");
+        (format!("Proposed changes for {}", file), "git-branch", "var(--green)")
+    } else if content.contains("File written successfully") {
+        ("Wrote file content".to_string(), "check", "var(--green)")
+    } else if content.contains("Found definition in") {
+        ("Looked up definition".to_string(), "code", "var(--accent2)")
+    } else if content.contains("Listed directory") {
+        ("Listed directory".to_string(), "list", "var(--text2)")
+    } else if content.contains("Search matches in project") {
+        ("Grep search complete".to_string(), "search", "var(--accent)")
+    } else if content.contains("Error") || content.contains("Failed") {
+        ("Action error".to_string(), "x", "var(--red)")
+    } else {
+        ("System message".to_string(), "sparkles", "var(--accent)")
+    }
+}
+
+fn render_assistant_content(content: String) -> impl IntoView {
+    let mut parts = Vec::new();
+    let mut remaining = content.as_str();
+    
+    while let Some(start_idx) = remaining.find("```") {
+        let before = &remaining[..start_idx];
+        if !before.is_empty() {
+            parts.push(view! {
+                <p style="white-space: pre-wrap; font-size:13px; line-height:1.5; margin:0 0 8px 0; color:var(--text)">
+                    {before.to_string()}
+                </p>
+            }.into_any());
+        }
+        
+        let after_ticks = &remaining[start_idx + 3..];
+        if let Some(end_idx) = after_ticks.find("```") {
+            let code_block = &after_ticks[..end_idx];
+            
+            let mut lines = code_block.lines();
+            let first_line = lines.next().unwrap_or("");
+            let lang = if first_line.chars().all(|c| c.is_alphanumeric()) && !first_line.is_empty() {
+                first_line
+            } else {
+                ""
+            };
+            
+            let code_content = if !lang.is_empty() {
+                code_block[lang.len()..].trim_start_matches('\n').to_string()
+            } else {
+                code_block.to_string()
+            };
+            
+            parts.push(view! {
+                <div style="margin: 8px 0; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); overflow: hidden; box-shadow: var(--shadow-sm);">
+                    {if !lang.is_empty() {
+                        view! {
+                            <div style="background: var(--bg2); padding: 4px 10px; border-bottom: 1px solid var(--border); font-size: 11px; color: var(--text2); font-family: var(--font-mono); font-weight: 600; text-transform: uppercase;">
+                                {lang.to_string()}
+                            </div>
+                        }.into_any()
+                    } else {
+                        view! {}.into_any()
+                    }}
+                    <pre style="margin: 0; padding: 10px; font-family: var(--font-mono); font-size: 12px; color: var(--text); overflow-x: auto; white-space: pre;">
+                        <code>{code_content}</code>
+                    </pre>
+                </div>
+            }.into_any());
+            
+            remaining = &after_ticks[end_idx + 3..];
+        } else {
+            parts.push(view! {
+                <pre style="margin: 8px 0; padding: 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; font-family: var(--font-mono); font-size: 12px; color: var(--text); overflow-x: auto; white-space: pre-wrap;">
+                    <code>{after_ticks.to_string()}</code>
+                </pre>
+            }.into_any());
+            remaining = "";
+            break;
+        }
+    }
+    
+    if !remaining.is_empty() {
+        parts.push(view! {
+            <p style="white-space: pre-wrap; font-size:13px; line-height:1.5; margin:0 0 8px 0; color:var(--text)">
+                {remaining.to_string()}
+            </p>
+        }.into_any());
+    }
+    
+    parts.collect_view()
+}
+
 #[component]
 pub fn AgentPanel(
     project_path: String,
@@ -105,11 +219,28 @@ pub fn AgentPanel(
     close_sidebar: Callback<()>,
     refresh_files: Callback<()>,
 ) -> impl IntoView {
-    let chat_history = RwSignal::new(Vec::<ChatMessage>::new());
+    let chat_history = RwSignal::new({
+        let key = format!("agent-chat-history:{}", project_id);
+        gloo_storage::LocalStorage::get::<Vec<ChatMessage>>(&key).unwrap_or_default()
+    });
+    let show_settings = RwSignal::new(false);
+    let settings = RwSignal::new(store::load_settings());
+    let save_settings = move || {
+        store::save_settings(&settings.get());
+    };
     let input_value = RwSignal::new(String::new());
     let agent_status = RwSignal::new(String::new());
     let proposed_changes = RwSignal::new(Vec::<(String, String)>::new());
     let abort_requested = RwSignal::new(false);
+
+    // Save chat history to storage whenever it changes
+    Effect::new({
+        let project_id = project_id.clone();
+        move || {
+            let key = format!("agent-chat-history:{}", project_id);
+            let _ = gloo_storage::LocalStorage::set(&key, chat_history.get());
+        }
+    });
 
     let resolved_path = RwSignal::new(project_path.clone());
     spawn_local({
@@ -207,6 +338,8 @@ pub fn AgentPanel(
             show_snack.run(format!("Rejected changes for {}", path));
         }
     };
+    let accept_change = StoredValue::new(accept_change);
+    let reject_change = StoredValue::new(reject_change);
 
     // Inline action handlers are used below to avoid FnOnce constraint issues
 
@@ -571,222 +704,459 @@ pub fn AgentPanel(
             <style>
                 "@keyframes agent-spin {
                     to { transform: rotate(360deg); }
-                }"
+                }
+                summary::-webkit-details-marker {
+                    display: none;
+                }
+                details[open] .details-arrow {
+                    transform: rotate(90deg);
+                }
+                .btn-icon-sm {
+                    background: transparent;
+                    color: var(--text2);
+                    border: 1px solid transparent;
+                    border-radius: 4px;
+                    width: 26px;
+                    height: 26px;
+                    padding: 0;
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                    cursor: pointer;
+                    transition: var(--transition);
+                }
+                .btn-icon-sm:hover {
+                    background: rgba(255, 255, 255, 0.05);
+                    color: var(--text);
+                    border-color: var(--border);
+                }
+                .btn-icon-sm:active {
+                    transform: scale(0.95);
+                }
+                .agent-card-user {
+                    background: var(--bg2);
+                    border: 1px solid var(--border);
+                    border-radius: 8px;
+                    padding: 12px;
+                    margin: 6px 0;
+                }
+                .agent-card-assistant {
+                    padding: 4px;
+                    margin: 6px 0;
+                }
+                "
             </style>
-            // Panel Header
-            <div class="sidebar-header" style="display:flex; align-items:center; justify-content:space-between; padding:10px 14px; border-bottom:1px solid var(--border)">
-                <div style="display:flex; align-items:center; gap:8px; font-weight:600; color:var(--text)">
-                    <LucideIcon name="sparkles" size="18" class="text-accent" />
-                    <span>"Antigravity AI"</span>
-                </div>
-                <div style="display:flex; gap:6px">
-                    <button class="btn btn-icon" title="Clear History" on:click=move |_| on_clear()>
-                        <LucideIcon name="trash" size="16" />
-                    </button>
-                    <button class="btn btn-icon" title="Close Panel" on:click=move |_| close_sidebar.run(())>
-                        <LucideIcon name="x" size="16" />
-                    </button>
-                </div>
-            </div>
+            {move || if show_settings.get() {
+                view! {
+                    // Settings Header
+                    <div class="sidebar-header" style="display:flex; align-items:center; justify-content:space-between; padding:10px 14px; border-bottom:1px solid var(--border)">
+                        <div style="font-weight:600; color:var(--text); display:flex; align-items:center; gap:6px">
+                            <LucideIcon name="settings" size="16" class="text-accent" />
+                            <span>"Agent Configuration"</span>
+                        </div>
+                        <button class="btn-icon-sm" title="Back to Chat" on:click=move |_| show_settings.set(false)>
+                            <LucideIcon name="arrow-left" size="14" />
+                        </button>
+                    </div>
 
-            // Main scrollable content (Chat Log + Proposed Diffs)
-            <div class="sidebar-content" style="flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:12px">
-                
-                // Chat History
-                <div style="display:flex; flex-direction:column; gap:10px">
-                    {move || {
-                        let history = chat_history.get();
-                        if history.is_empty() {
-                            view! {
-                                <div style="text-align:center; color:var(--text2); padding:24px 10px; font-size:13px">
-                                    <span style="color:var(--accent); margin-bottom:8px; opacity:0.6; display:inline-block"><LucideIcon name="sparkles" size="32" /></span>
-                                    <p style="font-weight:500; margin-bottom:4px">"Ask Antigravity anything!"</p>
-                                    <span style="font-size:11px">"e.g., 'Find all tests in the project', 'Implement a login form', or 'Add a delete button to explorer'."</span>
+                    // Settings Content
+                    <div class="sidebar-content" style="flex:1; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:16px">
+                        // API Provider Card
+                        <div style="display:flex; flex-direction:column; gap:6px; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px;">
+                            <span style="font-size:11px; font-weight:700; color:var(--accent2); text-transform:uppercase; letter-spacing:0.5px; display:flex; align-items:center; gap:6px;">
+                                <LucideIcon name="globe" size="12" />
+                                "AI Provider"
+                            </span>
+                            <select
+                                class="input"
+                                style="width:100%; padding:8px 10px; background:var(--bg2); border:1px solid var(--border); border-radius:6px; color:var(--text); font-size:13px; outline:none; transition:var(--transition);"
+                                on:change=move |e| {
+                                    let val = event_target_value(&e);
+                                    settings.update(|s| s.ai_provider = val);
+                                    save_settings();
+                                }
+                            >
+                                <option value="lm-studio" selected=move || settings.get().ai_provider == "lm-studio">"LM Studio (Local)"</option>
+                                <option value="openrouter" selected=move || settings.get().ai_provider == "openrouter">"OpenRouter"</option>
+                                <option value="openai" selected=move || settings.get().ai_provider == "openai">"OpenAI"</option>
+                                <option value="custom" selected=move || settings.get().ai_provider == "custom">"Custom Base URL"</option>
+                            </select>
+                        </div>
+
+                        // Endpoint / Base URL Card
+                        <div style="display:flex; flex-direction:column; gap:6px; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px;">
+                            <span style="font-size:11px; font-weight:700; color:var(--accent2); text-transform:uppercase; letter-spacing:0.5px; display:flex; align-items:center; gap:6px;">
+                                <LucideIcon name="code" size="12" />
+                                "Endpoint / Base URL"
+                            </span>
+                            <input
+                                type="url"
+                                class="input"
+                                style="width:100%; padding:8px 10px; background:var(--bg2); border:1px solid var(--border); border-radius:6px; color:var(--text); font-size:13px; outline:none; transition:var(--transition);"
+                                placeholder="http://localhost:1234/v1"
+                                prop:value=move || settings.get().ai_endpoint
+                                on:input=move |e| {
+                                    settings.update(|s| s.ai_endpoint = event_target_value(&e));
+                                    save_settings();
+                                }
+                            />
+                        </div>
+
+                        // API Key Card
+                        <div style="display:flex; flex-direction:column; gap:6px; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px;">
+                            <span style="font-size:11px; font-weight:700; color:var(--accent2); text-transform:uppercase; letter-spacing:0.5px; display:flex; align-items:center; gap:6px;">
+                                <LucideIcon name="settings" size="12" />
+                                "API Key"
+                            </span>
+                            <input
+                                type="password"
+                                class="input"
+                                style="width:100%; padding:8px 10px; background:var(--bg2); border:1px solid var(--border); border-radius:6px; color:var(--text); font-size:13px; outline:none; transition:var(--transition);"
+                                placeholder="sk-..."
+                                prop:value=move || settings.get().ai_api_key
+                                on:input=move |e| {
+                                    settings.update(|s| s.ai_api_key = event_target_value(&e));
+                                    save_settings();
+                                }
+                            />
+                        </div>
+
+                        // Model ID Card
+                        <div style="display:flex; flex-direction:column; gap:6px; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px;">
+                            <span style="font-size:11px; font-weight:700; color:var(--accent2); text-transform:uppercase; letter-spacing:0.5px; display:flex; align-items:center; gap:6px;">
+                                <LucideIcon name="sparkles" size="12" />
+                                "Model ID"
+                            </span>
+                            <input
+                                type="text"
+                                class="input"
+                                style="width:100%; padding:8px 10px; background:var(--bg2); border:1px solid var(--border); border-radius:6px; color:var(--text); font-size:13px; outline:none; transition:var(--transition);"
+                                placeholder="qwen2.5-coder-7b-instruct"
+                                prop:value=move || settings.get().ai_model
+                                on:input=move |e| {
+                                    settings.update(|s| s.ai_model = event_target_value(&e));
+                                    save_settings();
+                                }
+                            />
+                        </div>
+
+                        // Persona Toggles Card
+                        <div style="background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px; display:flex; flex-direction:column; gap:12px">
+                            <span style="font-size:11px; font-weight:700; color:var(--accent2); text-transform:uppercase; letter-spacing:0.5px; display:flex; align-items:center; gap:6px;">
+                                <LucideIcon name="list" size="12" />
+                                "Agent Behaviors"
+                            </span>
+                            <div style="display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--border); padding-bottom:10px">
+                                <div>
+                                    <div style="font-size:13px; font-weight:600; color:var(--text)">"Caveman Mode"</div>
+                                    <div style="font-size:11px; color:var(--text2)">"Terse, direct communication"</div>
                                 </div>
-                            }.into_any()
-                        } else {
-                            history.into_iter().map(|msg| {
-                                let (bubble_class, bubble_style, label) = match msg.role.as_str() {
-                                    "user" => (
-                                        "chat-bubble user",
-                                        "align-self: flex-end; background: linear-gradient(135deg, var(--accent) 0%, #a855f7 100%); color:#fff; border-radius: 12px 12px 2px 12px; max-width:85%; padding:8px 12px; font-size:13px; word-break:break-word; margin-left:auto;",
-                                        "You"
-                                    ),
-                                    "assistant" => (
-                                        "chat-bubble assistant",
-                                        "align-self: flex-start; background: var(--bg-active); border: 1px solid var(--border); color:var(--text); border-radius: 12px 12px 12px 2px; max-width:85%; padding:8px 12px; font-size:13px; word-break:break-word;",
-                                        "Antigravity"
-                                    ),
-                                    _ => (
-                                        "chat-bubble system",
-                                        "align-self: center; background: rgba(255,255,255,0.03); border: 1px dashed var(--border); color:var(--text2); border-radius: 6px; width:100%; padding:6px 10px; font-size:11px; font-family: monospace; white-space: pre-wrap; word-break:break-all;",
-                                        "System"
-                                    )
-                                };
+                                <label class="toggle">
+                                    <input
+                                        type="checkbox"
+                                        prop:checked=move || settings.get().agent_caveman
+                                        on:change=move |e| {
+                                            settings.update(|s| s.agent_caveman = event_target_checked(&e));
+                                            save_settings();
+                                        }
+                                    />
+                                    <span class="toggle-slider"></span>
+                                </label>
+                            </div>
+
+                            <div style="display:flex; align-items:center; justify-content:space-between">
+                                <div>
+                                    <div style="font-size:13px; font-weight:600; color:var(--text)">"Ponytail Mode"</div>
+                                    <div style="font-size:11px; color:var(--text2)">"Lazy senior dev style"</div>
+                                </div>
+                                <label class="toggle">
+                                    <input
+                                        type="checkbox"
+                                        prop:checked=move || settings.get().agent_ponytail
+                                        on:change=move |e| {
+                                            settings.update(|s| s.agent_ponytail = event_target_checked(&e));
+                                            save_settings();
+                                        }
+                                    />
+                                    <span class="toggle-slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                }.into_any()
+            } else {
+                view! {
+                    // Panel Header
+                    <div class="sidebar-header" style="display:flex; align-items:center; justify-content:space-between; padding:10px 14px; border-bottom:1px solid var(--border)">
+                        <div style="display:flex; align-items:center; gap:8px; font-weight:600; color:var(--text)">
+                            <LucideIcon name="sparkles" size="18" class="text-accent" />
+                            <span>"Antigravity Agent"</span>
+                        </div>
+                        <div style="display:flex; gap:6px; align-items:center;">
+                            <button class="btn-icon-sm" title="Clear Chat History" on:click=move |_| on_clear()>
+                                <LucideIcon name="plus" size="14" />
+                            </button>
+                            <button class="btn-icon-sm" title="Agent Configuration" on:click=move |_| show_settings.set(true)>
+                                <LucideIcon name="settings" size="14" />
+                            </button>
+                            <button class="btn-icon-sm" title="Close Panel" on:click=move |_| close_sidebar.run(())>
+                                <LucideIcon name="x" size="14" />
+                            </button>
+                        </div>
+                    </div>
+
+                    // Main scrollable content (Chat Log + Proposed Diffs)
+                    <div class="sidebar-content" style="flex:1; overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:12px">
+                        // Chat History
+                        <div style="display:flex; flex-direction:column; gap:10px">
+                            {move || {
+                                let history = chat_history.get();
+                                if history.is_empty() {
+                                    view! {
+                                        <div style="text-align:center; color:var(--text2); padding:48px 20px; font-size:13px; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height: 250px;">
+                                            <span style="color:var(--accent); margin-bottom:16px; opacity:0.8; display:inline-block"><LucideIcon name="sparkles" size="32" /></span>
+                                            <p style="font-weight:600; margin:0 0 6px 0; color:var(--text); font-size:15px">"Antigravity AI Agent"</p>
+                                            <span style="font-size:12px; line-height:1.5; color:var(--text2)">"I can help you build, test, and refactor code autonomously using project tools."</span>
+                                            <div style="margin-top:20px; text-align:left; background:var(--bg2); border:1px solid var(--border); border-radius:6px; padding:10px; font-size:11px; width:100%; display:flex; flex-direction:column; gap:4px">
+                                                <span style="font-weight:700; color:var(--accent2)">"Try asking:"</span>
+                                                <span>"• 'Find all tests in the project'"</span>
+                                                <span>"• 'Implement a login form'"</span>
+                                                <span>"• 'Refactor error handling in mod.rs'"</span>
+                                            </div>
+                                        </div>
+                                    }.into_any()
+                                } else {
+                                    history.into_iter().map(|msg| {
+                                        match msg.role.as_str() {
+                                            "user" => view! {
+                                                <div class="agent-card-user">
+                                                    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:4px;">
+                                                        <span style="font-size:11px; font-weight:700; color:var(--accent2); display:flex; align-items:center; gap:6px;">
+                                                            "You"
+                                                        </span>
+                                                    </div>
+                                                    <div style="font-size:13px; color:var(--text); line-height:1.5; white-space:pre-wrap; word-break:break-word;">
+                                                        {msg.content}
+                                                    </div>
+                                                </div>
+                                            }.into_any(),
+                                            "assistant" => view! {
+                                                <div class="agent-card-assistant">
+                                                    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+                                                        <span style="font-size:11px; font-weight:700; color:var(--accent); display:flex; align-items:center; gap:6px;">
+                                                            <LucideIcon name="sparkles" size="12" />
+                                                            "Antigravity"
+                                                        </span>
+                                                    </div>
+                                                    <div style="display:flex; flex-direction:column; gap:4px;">
+                                                        {render_assistant_content(msg.content)}
+                                                    </div>
+                                                </div>
+                                            }.into_any(),
+                                            _ => {
+                                                let (label, icon_name, color) = format_system_message(&msg.content);
+                                                view! {
+                                                    <details style="margin: 6px 0; border: 1px solid var(--border); border-radius: 6px; background: var(--bg2); overflow: hidden;">
+                                                        <summary style="display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; font-size: 11px; color: var(--text2); cursor: pointer; user-select: none; font-weight: 500; outline: none; list-style: none;">
+                                                            <div style="display: flex; align-items: center; gap: 8px;">
+                                                                <span class="details-arrow" style="transition: transform 0.2s ease-in-out; display: inline-block; font-size: 8px;">"▶"</span>
+                                                                <span style=format!("color:{}", color)><LucideIcon name=icon_name size="12" /></span>
+                                                                <span>{label}</span>
+                                                            </div>
+                                                            <span style="font-size: 10px; opacity: 0.5;">"Details"</span>
+                                                        </summary>
+                                                        <div style="padding: 8px 10px; border-top: 1px solid var(--border); background: var(--bg); font-family: var(--font-mono); font-size: 11px; color: var(--text2); overflow-x: auto; max-height: 200px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;">
+                                                            {msg.content}
+                                                        </div>
+                                                    </details>
+                                                }.into_any()
+                                            }
+                                        }
+                                    }).collect_view().into_any()
+                                }
+                            }}
+                        </div>
+
+                        // Proposed Changes Section
+                        {move || {
+                            let list = proposed_changes.get();
+                            if list.is_empty() {
+                                view! {}.into_any()
+                            } else {
                                 view! {
-                                    <div style="display:flex; flex-direction:column; gap:4px">
-                                        <span style=move || if msg.role == "user" { "font-size:10px; color:var(--text2); font-weight:600; text-align:right" } else { "font-size:10px; color:var(--text2); font-weight:600; text-align:left" }>{label}</span>
-                                        <div class=bubble_class style=bubble_style>
-                                            {msg.content}
+                                    <div style="margin-top:16px; border:1px solid var(--accent); border-radius:8px; background:rgba(34, 141, 242, 0.03); padding:12px; display:flex; flex-direction:column; gap:10px">
+                                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                                            <span style="font-size:12px; font-weight:700; color:var(--text); display:flex; align-items:center; gap:6px">
+                                                <LucideIcon name="edit" size="14" class="text-accent" />
+                                                "Proposed Diffs"
+                                                <span style="background:var(--accent); color:#fff; border-radius:10px; padding:1px 6px; font-size:10px; font-weight:800">{list.len()}</span>
+                                            </span>
+                                            <div style="display:flex; gap:6px">
+                                                <button class="btn" style="font-size:11px; padding:4px 8px; border-radius:4px; background:var(--accent); color:#fff; border:none;" 
+                                                    on:click=move |_| {
+                                                        let current = proposed_changes.get_untracked();
+                                                        for (path, content) in current {
+                                                            accept_change.with_value(|cb| cb(path.clone(), content));
+                                                        }
+                                                    }>
+                                                    "Accept All"
+                                                </button>
+                                                <button class="btn" style="font-size:11px; padding:4px 8px; border-radius:4px; border:1px solid var(--border); background:transparent; color:var(--text);" 
+                                                    on:click=move |_| {
+                                                        let current = proposed_changes.get_untracked();
+                                                        for (path, _) in current {
+                                                            reject_change.with_value(|cb| cb(path.clone()));
+                                                        }
+                                                    }>
+                                                    "Reject All"
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <div style="display:flex; flex-direction:column; gap:6px">
+                                            {list.into_iter().map(|(path, content)| {
+                                                let path_label = path.clone();
+                                                let path_icon = path.clone();
+                                                let path_accept = path.clone();
+                                                let path_reject = path.clone();
+                                                let content_clone = content.clone();
+                                                let accept_cb = accept_change;
+                                                let reject_cb = reject_change;
+                                                let open_diff = open_file.clone();
+                                                
+                                                view! {
+                                                    <div style="display:flex; align-items:center; justify-content:space-between; background:var(--bg2); border:1px solid var(--border); border-radius:6px; padding:6px 10px; gap:8px">
+                                                        <div style="display:flex; align-items:center; gap:6px; cursor:pointer; overflow:hidden; flex:1"
+                                                            on:click=move |_| open_diff.run(format!("agent-diff://{}", path_label))>
+                                                            <span style="opacity:0.8">{file_icon(&path_icon)}</span>
+                                                            <span style="font-size:12px; color:var(--text); text-overflow:ellipsis; overflow:hidden; white-space:nowrap; font-weight:500">{path.clone()}</span>
+                                                        </div>
+                                                        <div style="display:flex; gap:4px">
+                                                            <button class="btn-icon-sm" style="color:var(--green); border-color:var(--border)" title="Accept"
+                                                                on:click=move |_| accept_cb.with_value(|cb| cb(path_accept.clone(), content_clone.clone()))>
+                                                                <LucideIcon name="check" size="12" />
+                                                             </button>
+                                                             <button class="btn-icon-sm" style="color:var(--red); border-color:var(--border)" title="Reject"
+                                                                on:click=move |_| reject_cb.with_value(|cb| cb(path_reject.clone()))>
+                                                                 <LucideIcon name="x" size="12" />
+                                                             </button>
+                                                        </div>
+                                                    </div>
+                                                }
+                                            }).collect_view()}
                                         </div>
                                     </div>
-                                }
-                            }).collect_view().into_any()
-                        }
-                    }}
-                </div>
+                                }.into_any()
+                            }
+                        }}
+                    </div>
 
-                // Proposed Changes Section
-                {move || {
-                    let list = proposed_changes.get();
-                    if list.is_empty() {
-                        view! {}.into_any()
-                    } else {
-                        view! {
-                            <div style="margin-top:16px; border-top:1px solid var(--border); padding-top:16px">
-                                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px">
-                                    <span style="font-size:12px; font-weight:700; color:var(--text); display:flex; align-items:center; gap:6px">
-                                        <LucideIcon name="edit" size="14" class="text-accent" />
-                                        "Proposed Diffs"
-                                        <span style="background:var(--accent); color:#000; border-radius:10px; padding:1px 6px; font-size:10px; font-weight:800">{list.len()}</span>
-                                    </span>
-                                    <div style="display:flex; gap:6px">
-                                        <button class="btn btn-secondary" style="font-size:10px; padding:3px 8px; border-radius:4px" 
-                                            on:click={
-                                                let accept_change = accept_change.clone();
-                                                move |_| {
-                                                    let current = proposed_changes.get_untracked();
-                                                    for (path, content) in current {
-                                                        accept_change(path.clone(), content);
-                                                    }
-                                                }
-                                            }>
-                                            "Accept All"
-                                        </button>
-                                        <button class="btn" style="font-size:10px; padding:3px 8px; border-radius:4px; border:1px solid var(--border)" 
-                                            on:click={
-                                                let reject_change = reject_change.clone();
-                                                move |_| {
-                                                    let current = proposed_changes.get_untracked();
-                                                    for (path, _) in current {
-                                                        reject_change(path.clone());
-                                                    }
-                                                }
-                                            }>
-                                            "Reject All"
+                    // Bottom Input Section
+                    <div style="padding:10px; border-top:1px solid var(--border); background:var(--bg-sidebar); display:flex; flex-direction:column; gap:8px">
+                        // Agent State Indicator
+                        {move || {
+                            let status = agent_status.get();
+                            if status.is_empty() {
+                                view! {}.into_any()
+                            } else {
+                                view! {
+                                    <div style="display:flex; align-items:center; justify-content:space-between; width:100%; font-size:11px; color:var(--accent); font-weight:600; padding: 2px 4px;">
+                                        <div style="display:flex; align-items:center; gap:6px">
+                                            <span class="loader-spinner" style="width:12px; height:12px; border:2px solid var(--accent); border-top-color:transparent; border-radius:50%; display:inline-block; animation:agent-spin 1s linear infinite"></span>
+                                            <span>{status}</span>
+                                        </div>
+                                        <button
+                                            style="background:none; border:none; color:var(--red); cursor:pointer; font-size:10px; font-weight:700; display:flex; align-items:center; gap:4px; padding:2px 6px; border-radius:4px"
+                                            on:click=move |_| abort_requested.set(true)
+                                        >
+                                            <LucideIcon name="square" size="10" />
+                                            <span>"Stop"</span>
                                         </button>
                                     </div>
-                                </div>
-
-                                <div style="display:flex; flex-direction:column; gap:6px">
-                                    {list.into_iter().map(|(path, content)| {
-                                        let path_label = path.clone();
-                                        let path_icon = path.clone();
-                                        let path_accept = path.clone();
-                                        let path_reject = path.clone();
-                                        let content_clone = content.clone();
-                                        let accept_cb = accept_change.clone();
-                                        let reject_cb = reject_change.clone();
-                                        let open_diff = open_file.clone();
-                                        
-                                        view! {
-                                            <div style="display:flex; align-items:center; justify-content:space-between; background:var(--bg-active); border:1px solid var(--border); border-radius:6px; padding:6px 10px; gap:8px">
-                                                <div style="display:flex; align-items:center; gap:6px; cursor:pointer; overflow:hidden; flex:1"
-                                                    on:click=move |_| open_diff.run(format!("agent-diff://{}", path_label))>
-                                                    <span style="opacity:0.8">{file_icon(&path_icon)}</span>
-                                                    <span style="font-size:12px; color:var(--text); text-overflow:ellipsis; overflow:hidden; white-space:nowrap; font-weight:500">{path.clone()}</span>
-                                                </div>
-                                                <div style="display:flex; gap:4px">
-                                                    <button class="btn btn-icon" style="color:#10b981" title="Accept"
-                                                        on:click=move |_| accept_cb(path_accept.clone(), content_clone.clone())>
-                                                        <LucideIcon name="check" size="14" />
-                                                    </button>
-                                                    <button class="btn btn-icon" style="color:#ef4444" title="Reject"
-                                                        on:click=move |_| reject_cb(path_reject.clone())>
-                                                        <LucideIcon name="x" size="14" />
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        }
-                                    }).collect_view()}
-                                </div>
-                            </div>
-                        }.into_any()
-                    }
-                }}
-            </div>
-
-            // Bottom Input Section
-            <div style="padding:10px; border-top:1px solid var(--border); background:var(--bg-sidebar); display:flex; flex-direction:column; gap:8px">
-                
-                // Agent State Indicator
-                {move || {
-                    let status = agent_status.get();
-                    if status.is_empty() {
-                        view! {}.into_any()
-                    } else {
-                        view! {
-                            <div style="display:flex; align-items:center; justify-content:space-between; width:100%; font-size:11px; color:var(--accent); font-weight:600">
-                                <div style="display:flex; align-items:center; gap:6px">
-                                    <span class="loader-spinner" style="width:12px; height:12px; border:2px solid var(--accent); border-top-color:transparent; border-radius:50%; display:inline-block; animation:agent-spin 1s linear infinite"></span>
-                                    <span>{status}</span>
-                                </div>
-                                <button
-                                    style="background:none; border:none; color:var(--error, #ef4444); cursor:pointer; font-size:10px; font-weight:700; display:flex; align-items:center; gap:4px; padding:2px 6px; border-radius:4px"
-                                    on:click=move |_| abort_requested.set(true)
-                                >
-                                    <LucideIcon name="square" size="10" />
-                                    <span>"Stop"</span>
-                                </button>
-                            </div>
-                        }.into_any()
-                    }
-                }}
-
-                <div style="display:flex; gap:6px; align-items:flex-end">
-                    <textarea
-                        class="input"
-                        style="flex:1; min-height:40px; max-height:120px; font-size:13px; padding:8px; resize:none; border-radius:6px; background:var(--bg); color:var(--text); border:1px solid var(--border)"
-                        placeholder="Ask Antigravity to edit code..."
-                        prop:value=move || input_value.get()
-                        on:input=move |e| input_value.set(event_target_value(&e))
-                        on:keydown=move |e| {
-                            let key = e.key();
-                            if key == "Enter" && !e.shift_key() {
-                                e.prevent_default();
-                                if agent_status.get_untracked().is_empty() {
-                                    on_send.run(());
-                                }
+                                }.into_any()
                             }
-                        }
-                    />
-                    {move || {
-                        let status = agent_status.get();
-                        if status.is_empty() {
-                            view! {
-                                <button
-                                    class="btn"
-                                    style="padding:10px 14px; background: linear-gradient(135deg, var(--accent) 0%, #a855f7 100%); color:#fff; font-weight:600; border-radius:6px; border:none; cursor:pointer; height:40px; display:flex; align-items:center; justify-content:center"
-                                    on:click=move |_| on_send.run(())
-                                >
-                                    <LucideIcon name="arrow-up" size="18" />
-                                </button>
-                            }.into_any()
-                        } else {
-                            view! {
-                                <button
-                                    class="btn"
-                                    style="padding:10px 14px; background: var(--error, #ef4444); color:#fff; font-weight:600; border-radius:6px; border:none; cursor:pointer; height:40px; display:flex; align-items:center; justify-content:center"
-                                    on:click=move |_| abort_requested.set(true)
-                                    title="Stop Execution"
-                                >
-                                    <LucideIcon name="square" size="18" />
-                                </button>
-                            }.into_any()
-                        }
-                    }}
-                </div>
-            </div>
+                        }}
+
+                        <div style="border: 1px solid var(--border); border-radius: 8px; background: var(--bg2); padding: 8px; display: flex; flex-direction: column; gap: 6px; box-shadow: var(--shadow-sm); transition: border-color 0.15s ease-in-out;"
+                             on:focusin=move |_| {} // We can do active border color changes via CSS
+                        >
+                            <textarea
+                                class="input"
+                                style="width: 100%; min-height: 50px; max-height: 150px; font-size: 13px; padding: 4px; resize: none; background: transparent; border: none; color: var(--text); outline: none; box-shadow: none;"
+                                placeholder="Ask Antigravity to edit code..."
+                                prop:value=move || input_value.get()
+                                on:input=move |e| input_value.set(event_target_value(&e))
+                                on:keydown=move |e| {
+                                    let key = e.key();
+                                    if key == "Enter" && !e.shift_key() {
+                                        e.prevent_default();
+                                        if agent_status.get_untracked().is_empty() {
+                                            on_send.run(());
+                                        }
+                                    }
+                                }
+                            />
+                            <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid rgba(255,255,255,0.05); padding-top: 6px; margin-top: 2px;">
+                                <div style="display: flex; align-items: center; gap: 6px;">
+                                    <span style="font-size: 11px; color: var(--text2); background: var(--bg); border: 1px solid var(--border); padding: 2px 8px; border-radius: 4px; display: inline-flex; align-items: center; gap: 4px;">
+                                        <LucideIcon name="globe" size="10" />
+                                        {move || {
+                                            let s = settings.get();
+                                            if s.ai_model.len() > 18 {
+                                                format!("{}...", &s.ai_model[..15])
+                                            } else {
+                                                s.ai_model.clone()
+                                            }
+                                        }}
+                                    </span>
+                                    {move || {
+                                        let s = settings.get();
+                                        let mut modes = Vec::new();
+                                        if s.agent_caveman { modes.push("Caveman"); }
+                                        if s.agent_ponytail { modes.push("Ponytail"); }
+                                        if modes.is_empty() {
+                                            view! {}.into_any()
+                                        } else {
+                                            view! {
+                                                <span style="font-size: 10px; color: var(--accent); background: rgba(34, 141, 242, 0.1); padding: 2px 6px; border-radius: 4px; font-weight: 500">
+                                                    {modes.join(" + ")}
+                                                </span>
+                                            }.into_any()
+                                        }
+                                    }}
+                                </div>
+                                <div style="display: flex; gap: 6px;">
+                                    {move || {
+                                        let status = agent_status.get();
+                                        if status.is_empty() {
+                                            view! {
+                                                <button
+                                                    class="btn"
+                                                    style="padding: 4px 10px; background: var(--accent); color: #fff; font-weight: 600; border-radius: 4px; border: none; cursor: pointer; height: 26px; display: flex; align-items: center; justify-content: center; box-shadow: none;"
+                                                    on:click=move |_| on_send.run(())
+                                                >
+                                                    <LucideIcon name="arrow-up" size="14" />
+                                                </button>
+                                            }.into_any()
+                                        } else {
+                                            view! {
+                                                <button
+                                                    class="btn"
+                                                    style="padding: 4px 10px; background: var(--red); color: #fff; font-weight: 600; border-radius: 4px; border: none; cursor: pointer; height: 26px; display: flex; align-items: center; justify-content: center; box-shadow: none;"
+                                                    on:click=move |_| abort_requested.set(true)
+                                                >
+                                                    <LucideIcon name="square" size="12" />
+                                                </button>
+                                            }.into_any()
+                                        }
+                                    }}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                }.into_any()
+            }}
         </div>
     }
 }
+
