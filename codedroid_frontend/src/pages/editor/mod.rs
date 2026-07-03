@@ -15,6 +15,7 @@ pub mod utils;
 pub mod git_panel;
 pub mod agent_panel;
 pub mod outline;
+pub mod inline_edit;
 
 use crate::api;
 use crate::components::icon::LucideIcon;

@@ -8,6 +8,7 @@ use super::context_menu::ContextMenu;
 use super::error_popover::ErrorPopover;
 use super::hover::{build_hover_html, HoverCard};
 use super::suggestions::SuggestionsOverlay;
+use super::inline_edit::InlineEditOverlay;
 
 fn escape_html(s: &str) -> String {
     let mut escaped = String::with_capacity(s.len());
@@ -71,6 +72,7 @@ pub fn EditorCodeArea(
     let hover_card_active = RwSignal::new(false);
 
     let show_context_menu = RwSignal::new(false);
+    let show_inline_edit = RwSignal::new(false);
     let context_menu_coords = RwSignal::new((0.0, 0.0));
     let touch_start = RwSignal::new(None::<((f64, f64), f64)>);
     let long_press_timeout_id = StoredValue::new(ThreadSafeTimeout(None));
@@ -709,6 +711,7 @@ pub fn EditorCodeArea(
                                          show_context_menu.set(false);
                                      }
                                      if (e.ctrl_key() || e.meta_key()) && e.key() == "s" { e.prevent_default(); save_current.run(true); }
+                                     if (e.ctrl_key() || e.meta_key()) && (e.key() == "k" || e.key() == "K") { e.prevent_default(); show_inline_edit.set(true); }
                                 if e.shift_key() && e.alt_key() && (e.key() == "f" || e.key() == "F") { e.prevent_default(); format_code.run(()); }
                                 if (e.ctrl_key() || e.meta_key()) && e.key() == "f" { e.prevent_default(); show_search.update(|v| *v = !*v); }
                                 if e.key() == "F12" { e.prevent_default(); trigger_definition.run(()); }
@@ -967,6 +970,18 @@ pub fn EditorCodeArea(
                             active_error=active_error
                             code=code
                             show_snack=show_snack
+                        />
+                        <InlineEditOverlay
+                            settings=settings
+                            code=code
+                            dirty=dirty
+                            active_tab=active_tab
+                            project_path=project_path_str
+                            cursor_coords=cursor_coords
+                            show_snack=show_snack
+                            save_current=save_current
+                            show_inline_edit=show_inline_edit
+                            textarea_ref=textarea_ref
                         />
                         <div id="cursor-mirror" style=move || format!(
                             "width:100%;font-size:{}px;line-height:1.6;tab-size:{}",
