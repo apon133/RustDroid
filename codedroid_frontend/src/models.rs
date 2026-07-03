@@ -37,6 +37,10 @@ pub struct Settings {
     pub ai_model: String,
     #[serde(default = "default_ai_endpoint")]
     pub ai_endpoint: String,
+    #[serde(default = "default_agent_mode")]
+    pub agent_caveman: bool,
+    #[serde(default = "default_agent_mode")]
+    pub agent_ponytail: bool,
 }
 
 fn default_ai_provider() -> String {
@@ -50,6 +54,9 @@ fn default_ai_model() -> String {
 }
 fn default_ai_endpoint() -> String {
     "https://openrouter.ai/api/v1".to_string()
+}
+fn default_agent_mode() -> bool {
+    true
 }
 
 impl Default for Settings {
@@ -66,6 +73,8 @@ impl Default for Settings {
             ai_api_key: "".to_string(),
             ai_model: "meta-llama/llama-3-8b-instruct:free".to_string(),
             ai_endpoint: "https://openrouter.ai/api/v1".to_string(),
+            agent_caveman: true,
+            agent_ponytail: true,
         }
     }
 }

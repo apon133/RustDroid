@@ -20,20 +20,101 @@ fn extract_attribute(tag_content: &str, attr_name: &str) -> Option<String> {
 }
 
 fn detect_language(path: &str) -> &'static str {
-    if path.ends_with(".rs") {
+    let lower_path = path.to_lowercase();
+    if lower_path.ends_with(".rs") {
         "rust"
-    } else if path.ends_with(".js") || path.ends_with(".jsx") {
+    } else if lower_path.ends_with(".js") || lower_path.ends_with(".jsx") {
         "javascript"
-    } else if path.ends_with(".ts") || path.ends_with(".tsx") {
+    } else if lower_path.ends_with(".ts") || lower_path.ends_with(".tsx") {
         "typescript"
-    } else if path.ends_with(".py") {
+    } else if lower_path.ends_with(".py") {
         "python"
-    } else if path.ends_with(".html") {
+    } else if lower_path.ends_with(".html") {
         "html"
-    } else if path.ends_with(".css") {
+    } else if lower_path.ends_with(".css") {
         "css"
-    } else if path.ends_with(".json") {
+    } else if lower_path.ends_with(".json") {
         "json"
+    } else if lower_path.ends_with(".go") {
+        "go"
+    } else if lower_path.ends_with(".c") {
+        "c"
+    } else if lower_path.ends_with(".cpp") || lower_path.ends_with(".cc") || lower_path.ends_with(".cxx") || lower_path.ends_with(".h") || lower_path.ends_with(".hpp") {
+        "cpp"
+    } else if lower_path.ends_with(".java") {
+        "java"
+    } else if lower_path.ends_with(".dart") {
+        "dart"
+    } else if lower_path.ends_with(".rb") {
+        "ruby"
+    } else if lower_path.ends_with(".kt") || lower_path.ends_with(".kts") {
+        "kotlin"
+    } else if lower_path.ends_with(".swift") {
+        "swift"
+    } else if lower_path.ends_with(".vue") {
+        "vue"
+    } else if lower_path.ends_with(".svelte") {
+        "svelte"
+    } else if lower_path.ends_with(".php") {
+        "php"
+    } else if lower_path.ends_with(".cs") {
+        "csharp"
+    } else if lower_path.ends_with(".sh") || lower_path.ends_with(".bash") || lower_path.ends_with(".zsh") {
+        "shell"
+    } else if lower_path.ends_with(".sql") {
+        "sql"
+    } else if lower_path.ends_with(".yaml") || lower_path.ends_with(".yml") {
+        "yaml"
+    } else if lower_path.ends_with(".md") || lower_path.ends_with(".markdown") {
+        "markdown"
+    } else if lower_path.ends_with(".xml") {
+        "xml"
+    } else if lower_path.ends_with(".tf") {
+        "terraform"
+    } else if lower_path.ends_with(".sol") {
+        "solidity"
+    } else if lower_path.ends_with(".lua") {
+        "lua"
+    } else if lower_path.ends_with(".ex") || lower_path.ends_with(".exs") {
+        "elixir"
+    } else if lower_path.ends_with(".erl") {
+        "erlang"
+    } else if lower_path.ends_with(".clj") || lower_path.ends_with(".cljs") {
+        "clojure"
+    } else if lower_path.ends_with(".lisp") || lower_path.ends_with(".lsp") {
+        "lisp"
+    } else if lower_path.ends_with(".hs") {
+        "haskell"
+    } else if lower_path.ends_with(".scala") {
+        "scala"
+    } else if lower_path.ends_with(".pl") || lower_path.ends_with(".pm") {
+        "perl"
+    } else if lower_path.ends_with(".r") {
+        "r"
+    } else if lower_path.ends_with(".groovy") {
+        "groovy"
+    } else if lower_path.ends_with(".jl") {
+        "julia"
+    } else if lower_path.ends_with(".ps1") {
+        "powershell"
+    } else if lower_path.ends_with(".tex") {
+        "latex"
+    } else if lower_path.ends_with(".toml") {
+        "toml"
+    } else if lower_path.ends_with(".ini") {
+        "ini"
+    } else if lower_path.ends_with(".zig") {
+        "zig"
+    } else if lower_path.ends_with(".nim") {
+        "nim"
+    } else if lower_path.ends_with(".fs") || lower_path.ends_with(".fsi") {
+        "fsharp"
+    } else if lower_path.ends_with(".ml") || lower_path.ends_with(".mli") {
+        "ocaml"
+    } else if lower_path.ends_with("dockerfile") {
+        "dockerfile"
+    } else if lower_path.ends_with("makefile") {
+        "makefile"
     } else {
         "text"
     }

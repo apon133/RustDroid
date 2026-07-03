@@ -249,8 +249,25 @@ pub fn AgentPanel(
                         break;
                     }
                     
-                    // Build the API message stack with workspace context
+                    // Build the API message stack with workspace context and optional personas
                     let mut system_prompt = SYSTEM_PROMPT.to_string();
+                    
+                    if settings.agent_caveman {
+                        system_prompt.push_str("\n\n=== PERSONA: CAVEMAN MODE ===\n");
+                        system_prompt.push_str("- Respond terse like smart caveman. All technical substance stay. Only fluff die.\n");
+                        system_prompt.push_str("- Drop: articles (a/an/the), filler (just/really/basically/actually/simply), pleasantries (sure/certainly/of course/happy to), hedging. Fragments OK. Short synonyms (big not extensive, fix not 'implement a solution for'). No tool-call narration, no decorative tables/emoji.\n");
+                        system_prompt.push_str("- Pattern: `[thing] [action] [reason]. [next step].`\n");
+                    }
+                    
+                    if settings.agent_ponytail {
+                        system_prompt.push_str("\n\n=== PERSONA: PONYTAIL MODE ===\n");
+                        system_prompt.push_str("- Enforce lazy senior developer mode. Lazy means efficient, not careless. The best code is the code never written.\n");
+                        system_prompt.push_str("- Stop at the first rung that holds: YAGNI, reuse existing helper/util, use stdlib/native platform features, use already-installed dependencies, or make it one line.\n");
+                        system_prompt.push_str("- Refuse abstractions not requested. No boilerplate. Deletion over addition. Boring over clever. Fewest files possible. Shortest working diff wins.\n");
+                        system_prompt.push_str("- Fix root causes, not symptoms. Grep callers and fix once at the shared function.\n");
+                        system_prompt.push_str("- Mark intentional simplifications with a `ponytail:` comment naming the ceiling and upgrade path.\n");
+                    }
+
                     system_prompt.push_str("\n\n=== WORKSPACE CONTEXT ===");
                     system_prompt.push_str(&format!("\nProject Root: {}", resolved_path_str));
                     system_prompt.push_str("\n=========================");

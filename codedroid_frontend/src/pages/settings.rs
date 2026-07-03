@@ -277,6 +277,42 @@ pub fn SettingsPage() -> impl IntoView {
                             })
                         }
                     </div>
+
+                    <div class="setting-row">
+                        <div>
+                            <div class="setting-label">"Caveman Persona Mode"</div>
+                            <div class="setting-desc">"Terse, direct communication, no pleasantries or filler"</div>
+                        </div>
+                        <label class="toggle">
+                            <input type="checkbox"
+                                prop:checked=move || settings.get().agent_caveman
+                                on:change=move |e: Event| {
+                                    let checked = event_target_checked(&e);
+                                    settings.update(|s| s.agent_caveman = checked);
+                                    save();
+                                }
+                            />
+                            <span class="toggle-slider"></span>
+                        </label>
+                    </div>
+
+                    <div class="setting-row">
+                        <div>
+                            <div class="setting-label">"Ponytail Persona Mode"</div>
+                            <div class="setting-desc">"Lazy senior dev style: reuse code, YAGNI, shortest working diffs"</div>
+                        </div>
+                        <label class="toggle">
+                            <input type="checkbox"
+                                prop:checked=move || settings.get().agent_ponytail
+                                on:change=move |e: Event| {
+                                    let checked = event_target_checked(&e);
+                                    settings.update(|s| s.agent_ponytail = checked);
+                                    save();
+                                }
+                            />
+                            <span class="toggle-slider"></span>
+                        </label>
+                    </div>
                 </div>
 
                 <div class="settings-section">
