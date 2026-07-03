@@ -1,4 +1,5 @@
 use leptos::prelude::*;
+use gloo_storage::Storage;
 use leptos_router::hooks::{use_navigate, use_params_map};
 use wasm_bindgen_futures::spawn_local;
 
@@ -31,6 +32,13 @@ use operations::*;
 use preview::*;
 use search_bar::*;
 use utils::*;
+
+#[derive(Clone, Copy)]
+pub struct AgentDiffActions {
+    pub accept: Callback<(String, String)>,
+    pub reject: Callback<String>,
+    pub open_file: Callback<String>,
+}
 
 #[component]
 pub fn EditorPage() -> impl IntoView {
@@ -466,6 +474,27 @@ pub fn EditorPage() -> impl IntoView {
     );
     let right_close_tab = make_close_tab(pid.clone(), right_code, right_active_tab, right_open_tabs);
 
+    let proposed_changes = RwSignal::new(Vec::<(String, String)>::new());
+    
+    // Load initial proposed changes from storage index if any
+    {
+        let key = format!("agent-proposed-list:{}", pid);
+        if let Ok(list) = gloo_storage::LocalStorage::get::<Vec<(String, String)>>(&key) {
+            proposed_changes.set(list);
+        }
+    }
+
+    // Save proposed changes list to storage whenever it changes
+    Effect::new({
+        let project_id = pid.clone();
+        let proposed_changes = proposed_changes.clone();
+        move || {
+            let key = format!("agent-proposed-list:{}", project_id);
+            let val = proposed_changes.get();
+            let _ = gloo_storage::LocalStorage::set(&key, &val);
+        }
+    });
+
     let open_file = Callback::new({
         let left_open_file = left_open_file.clone();
         let right_open_file = right_open_file.clone();
@@ -489,6 +518,96 @@ pub fn EditorPage() -> impl IntoView {
                 right_close_tab.run(name);
             }
         }
+    });
+
+    let refresh_files = Callback::new({
+        let pid = pid.clone();
+        let ppath = ppath_val.clone();
+        let file_tree_data = file_tree_data.clone();
+        move |_: ()| {
+            let pid_c = pid.clone();
+            let ppath_c = ppath.clone();
+            let file_tree_c = file_tree_data.clone();
+            spawn_local(async move {
+                crate::pages::editor::operations::sync_from_disk_async(&pid_c, &ppath_c, file_tree_c).await;
+            });
+        }
+    });
+
+    let accept_change_cb = {
+        let ppath = ppath_val.clone();
+        let pid = pid.clone();
+        let open_file = open_file.clone();
+        let close_tab = close_tab.clone();
+        let show_snack = show_snack.clone();
+        let refresh_files = refresh_files.clone();
+        let proposed_changes = proposed_changes.clone();
+        move |path: String, content: String| {
+            let full_path = format!("{}/{}", ppath, path);
+            let path_clone = path.clone();
+            let content_clone = content.clone();
+            let open_file = open_file.clone();
+            let close_tab = close_tab.clone();
+            let show_snack = show_snack.clone();
+            let pid = pid.clone();
+            let refresh_files = refresh_files.clone();
+            let proposed_changes = proposed_changes.clone();
+            spawn_local(async move {
+                match api::save_file_api(&full_path, &content_clone).await {
+                    Ok(_) => {
+                        let rel_key = store::file_key(&pid, &path_clone);
+                        store::save_file(&rel_key, &content_clone);
+
+                        let abs_key = store::file_key(&pid, &full_path);
+                        store::save_file(&abs_key, &content_clone);
+
+                        let diff_key = format!("agent-diff:{}:{}", pid, path_clone);
+                        let _ = gloo_storage::LocalStorage::delete(&diff_key);
+
+                        proposed_changes.update(|list| {
+                            list.retain(|(p, _)| p != &path_clone);
+                        });
+
+                        // Close the agent-diff tab if open
+                        close_tab.run(format!("agent-diff://{}", path_clone));
+
+                        refresh_files.run(());
+                        show_snack.run(format!("Saved and applied changes to {}", path_clone));
+                        open_file.run(path_clone);
+                    }
+                    Err(e) => {
+                        show_snack.run(format!("Failed to apply changes: {}", e));
+                    }
+                }
+            });
+        }
+    };
+
+    let reject_change_cb = {
+        let pid = pid.clone();
+        let close_tab = close_tab.clone();
+        let show_snack = show_snack.clone();
+        let proposed_changes = proposed_changes.clone();
+        move |path: String| {
+            let diff_key = format!("agent-diff:{}:{}", pid, path);
+            let _ = gloo_storage::LocalStorage::delete(&diff_key);
+
+            proposed_changes.update(|list| {
+                list.retain(|(p, _)| p != &path);
+            });
+
+            // Close the agent-diff tab if open
+            close_tab.run(format!("agent-diff://{}", path));
+
+            show_snack.run(format!("Rejected changes for {}", path));
+        }
+    };
+
+    provide_context(proposed_changes);
+    provide_context(AgentDiffActions {
+        accept: Callback::new(move |(path, content)| accept_change_cb(path, content)),
+        reject: Callback::new(move |path| reject_change_cb(path)),
+        open_file: open_file.clone(),
     });
 
     let on_click_problem = make_on_click_problem(
@@ -1407,21 +1526,10 @@ pub fn EditorPage() -> impl IntoView {
                 {move || {
                     if chat_open.get() {
                         let ppath = ppath.clone();
-                        let pid_clone = pid.clone();
                         let open_file = open_file.clone();
                         let show_snack = show_snack.clone();
                         let close_sidebar = Callback::new(move |_: ()| chat_open.set(false));
-                        let file_tree_data_clone = file_tree_data.clone();
-                        
-                        let ppath_for_refresh = ppath.clone();
-                        let refresh_files = Callback::new(move |_: ()| {
-                            let pid_c = pid_clone.clone();
-                            let ppath_c = ppath_for_refresh.clone();
-                            let file_tree_c = file_tree_data_clone.clone();
-                            spawn_local(async move {
-                                crate::pages::editor::operations::sync_from_disk_async(&pid_c, &ppath_c, file_tree_c).await;
-                            });
-                        });
+                        let refresh_files = refresh_files.clone();
 
                         view! {
                             <>

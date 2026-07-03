@@ -60,6 +60,19 @@ pub fn EditorCodeArea(
     show_deps: RwSignal<bool>,
     #[prop(into)] git_diff_lines: Signal<Option<api::GitDiffLinesResponse>>,
 ) -> impl IntoView {
+    let proposed_changes = use_context::<RwSignal<Vec<(String, String)>>>().expect("proposed_changes signal to be provided");
+    let diff_actions = use_context::<super::AgentDiffActions>().expect("AgentDiffActions context to be provided");
+
+    let current_proposed_change = move || {
+        let tab = active_tab.get()?;
+        let rel_path = if tab.starts_with("agent-diff://") {
+            tab.strip_prefix("agent-diff://").unwrap().to_string()
+        } else {
+            tab.clone()
+        };
+        proposed_changes.get().into_iter().find(|(path, _)| path == &rel_path)
+    };
+
     let hover_visible = RwSignal::new(false);
     let hover_content = RwSignal::new(None::<String>);
     let hover_coords = RwSignal::new((0.0, 0.0));
@@ -121,6 +134,99 @@ pub fn EditorCodeArea(
 
     view! {
         <div class="code-area" style="flex:2">
+            {move || current_proposed_change().map(|(path, proposed_content)| {
+                let path_c = path.clone();
+                let proposed_content_c = proposed_content.clone();
+                let accept_action = diff_actions.accept;
+                let reject_action = diff_actions.reject;
+                let open_file = diff_actions.open_file;
+                let tab = active_tab.get().unwrap_or_default();
+                let is_diff_tab = tab.starts_with("agent-diff://");
+
+                view! {
+                    <div style="background: linear-gradient(90deg, rgba(34, 141, 242, 0.15) 0%, rgba(168, 85, 247, 0.1) 100%); border-bottom: 1px solid var(--accent); padding: 10px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; z-index: 10;">
+                        <div style="display: flex; align-items: center; gap: 8px; font-family: var(--font-ui); font-size: 13px; color: var(--text);">
+                            <span style="display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 4px; background: rgba(34, 141, 242, 0.2); color: var(--accent);">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sparkles"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275Z"/><path d="m5 3 1 2.5L8.5 6 6 7 5 9.5 4 7 1.5 6 4 5.5Z"/><path d="m19 17 1 2.5 2.5.5-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1Z"/></svg>
+                            </span>
+                            <span style="font-weight: 600;">"AI Proposed Changes"</span>
+                            <span style="opacity: 0.6;">"for"</span>
+                            <span style="font-family: var(--font-mono); font-weight: 600; padding: 2px 6px; background: rgba(255,255,255,0.06); border-radius: 4px;">{path}</span>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 8px;">
+                            {(!is_diff_tab).then(|| {
+                                let open_file = open_file.clone();
+                                let path_label = path_c.clone();
+                                view! {
+                                    <button 
+                                        class="btn btn-secondary"
+                                        style="padding: 4px 10px; font-size: 12px; font-family: var(--font-ui); display: flex; align-items: center; gap: 4px; border: 1px solid var(--border); background: var(--bg-hover);"
+                                        on:click={
+                                            let open_file = open_file.clone();
+                                            let path_label = path_label.clone();
+                                            move |_| {
+                                                open_file.run(format!("agent-diff://{}", path_label));
+                                            }
+                                        }
+                                    >
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-git-diff"><path d="M12 12h8"/><path d="M18 9v6"/><path d="M12 18H4"/><path d="m8 15-3 3 3 3"/><path d="M12 6H4"/><path d="m8 3-3 3 3 3"/></svg>
+                                        "View Diff"
+                                    </button>
+                                }
+                            })}
+                            {is_diff_tab.then(|| {
+                                let open_file = open_file.clone();
+                                let path_label = path_c.clone();
+                                view! {
+                                    <button 
+                                        class="btn btn-secondary"
+                                        style="padding: 4px 10px; font-size: 12px; font-family: var(--font-ui); display: flex; align-items: center; gap: 4px; border: 1px solid var(--border); background: var(--bg-hover);"
+                                        on:click={
+                                            let open_file = open_file.clone();
+                                            let path_label = path_label.clone();
+                                            move |_| {
+                                                open_file.run(path_label.clone());
+                                            }
+                                        }
+                                    >
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-file-text"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+                                        "View File"
+                                    </button>
+                                }
+                            })}
+                            <button 
+                                class="btn"
+                                style="background: var(--accent); color: #fff; border: none; padding: 4px 12px; font-size: 12px; font-weight: 600; font-family: var(--font-ui); border-radius: 4px; cursor: pointer; display: flex; align-items: center; gap: 4px;"
+                                on:click={
+                                    let accept_action = accept_action.clone();
+                                    let path_c = path_c.clone();
+                                    let proposed_content_c = proposed_content_c.clone();
+                                    move |_| {
+                                        accept_action.run((path_c.clone(), proposed_content_c.clone()));
+                                    }
+                                }
+                            >
+                                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-check"><path d="M20 6 9 17l-5-5"/></svg>
+                                "Accept"
+                            </button>
+                            <button 
+                                class="btn"
+                                style="background: transparent; border: 1px solid var(--border); color: var(--text); padding: 4px 10px; font-size: 12px; font-family: var(--font-ui); border-radius: 4px; cursor: pointer; display: flex; align-items: center; gap: 4px;"
+                                on:click={
+                                    let reject_action = reject_action.clone();
+                                    let path_c = path_c.clone();
+                                    move |_| {
+                                        reject_action.run(path_c.clone());
+                                    }
+                                }
+                            >
+                                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                                "Reject"
+                            </button>
+                        </div>
+                    </div>
+                }
+            })}
             {move || {
                 let s = settings.get();
                 let content = code.get();

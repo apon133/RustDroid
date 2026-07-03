@@ -230,7 +230,6 @@ pub fn AgentPanel(
     };
     let input_value = RwSignal::new(String::new());
     let agent_status = RwSignal::new(String::new());
-    let proposed_changes = RwSignal::new(Vec::<(String, String)>::new());
     let abort_requested = RwSignal::new(false);
     let running_cmd_pid = RwSignal::new(None::<u32>);
     let running_cmd_str = RwSignal::new(String::new());
@@ -256,92 +255,10 @@ pub fn AgentPanel(
         }
     });
 
-    // Load initial proposed changes from storage index if any
-    Effect::new({
-        let project_id = project_id.clone();
-        move || {
-            let key = format!("agent-proposed-list:{}", project_id);
-            if let Ok(list) = gloo_storage::LocalStorage::get::<Vec<(String, String)>>(&key) {
-                proposed_changes.set(list);
-            }
-        }
-    });
-
-    // Save proposed changes list to storage whenever it changes
-    Effect::new({
-        let project_id = project_id.clone();
-        move || {
-            let key = format!("agent-proposed-list:{}", project_id);
-            let val = proposed_changes.get();
-            let _ = gloo_storage::LocalStorage::set(&key, &val);
-        }
-    });
-
-    let accept_change = {
-        let resolved_path = resolved_path.clone();
-        let project_id = project_id.clone();
-        let open_file = open_file.clone();
-        let show_snack = show_snack.clone();
-        let refresh_files = refresh_files.clone();
-        move |path: String, content: String| {
-            let full_path = format!("{}/{}", resolved_path.get_untracked(), path);
-            let path_clone = path.clone();
-            let content_clone = content.clone();
-            let open_file = open_file.clone();
-            let show_snack = show_snack.clone();
-            let project_id = project_id.clone();
-            let refresh_files = refresh_files.clone();
-            spawn_local(async move {
-                match api::save_file_api(&full_path, &content_clone).await {
-                    Ok(_) => {
-                        // Update local storage editor cache for relative and absolute path
-                        let rel_key = store::file_key(&project_id, &path_clone);
-                        store::save_file(&rel_key, &content_clone);
-
-                        let abs_key = store::file_key(&project_id, &full_path);
-                        store::save_file(&abs_key, &content_clone);
-
-                        // Clean up LocalStorage diff
-                        let diff_key = format!("agent-diff:{}:{}", project_id, path_clone);
-                        let _ = gloo_storage::LocalStorage::delete(&diff_key);
-
-                        // Remove from proposed changes
-                        proposed_changes.update(|list| {
-                            list.retain(|(p, _)| p != &path_clone);
-                        });
-
-                        // Trigger file list refresh
-                        refresh_files.run(());
-
-                        show_snack.run(format!("Saved and applied changes to {}", path_clone));
-                        
-                        // Open the relative path in the editor
-                        open_file.run(path_clone);
-                    }
-                    Err(e) => {
-                        show_snack.run(format!("Failed to apply changes: {}", e));
-                    }
-                }
-            });
-        }
-    };
-
-    let reject_change = {
-        let project_id = project_id.clone();
-        let show_snack = show_snack.clone();
-        move |path: String| {
-            let diff_key = format!("agent-diff:{}:{}", project_id, path);
-            let _ = gloo_storage::LocalStorage::delete(&diff_key);
-
-            proposed_changes.update(|list| {
-                list.retain(|(p, _)| p != &path);
-            });
-
-            show_snack.run(format!("Rejected changes for {}", path));
-        }
-    };
-    let accept_change = StoredValue::new(accept_change);
-    let reject_change = StoredValue::new(reject_change);
+    let proposed_changes = use_context::<RwSignal<Vec<(String, String)>>>().expect("proposed_changes signal to be provided");
+    let diff_actions = use_context::<crate::pages::editor::AgentDiffActions>().expect("AgentDiffActions context to be provided");
+    let accept_change = StoredValue::new(move |path, content| diff_actions.accept.run((path, content)));
+    let reject_change = StoredValue::new(move |path| diff_actions.reject.run(path));
 
     // Inline action handlers are used below to avoid FnOnce constraint issues
 
