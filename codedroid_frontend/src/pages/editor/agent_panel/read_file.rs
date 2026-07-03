@@ -42,6 +42,9 @@ pub fn parse(content: &str) -> Option<ToolCall> {
     None
 }
 
+// ponytail: whole-file reads > 24 KB are truncated; agent is told to use line ranges.
+const MAX_FILE_BYTES: usize = 24 * 1024;
+
 pub async fn execute(resolved_path: &str, path: &str, start_line: Option<u32>, end_line: Option<u32>) -> String {
     let full_path = format!("{}/{}", resolved_path, path);
     match api::read_file_api(&full_path).await {
@@ -49,33 +52,51 @@ pub async fn execute(resolved_path: &str, path: &str, start_line: Option<u32>, e
             if !resp.error.is_empty() {
                 return format!("Error reading {}: {}", path, resp.error);
             }
-            
+
             if let (Some(start), Some(end)) = (start_line, end_line) {
                 if start == 0 || end < start {
                     return format!("Invalid line range specified: {}-{}", start, end);
                 }
                 let lines: Vec<&str> = resp.content.lines().collect();
                 let total_lines = lines.len();
-                
+
                 let start_idx = (start - 1) as usize;
                 let end_idx = std::cmp::min(end as usize, total_lines);
-                
+
                 if start_idx >= total_lines {
                     return format!("Line range {}-{} out of bounds (file has {} lines)", start, end, total_lines);
                 }
-                
+
                 let sliced = lines[start_idx..end_idx].join("\n");
                 format!(
                     "File content for {} (lines {} to {} of {}):\n```\n{}\n```",
                     path, start, end_idx, total_lines, sliced
                 )
             } else {
-                format!("File content for {}:\n```\n{}\n```", path, resp.content)
+                let content = &resp.content;
+                let total_lines = content.lines().count();
+                if content.len() > MAX_FILE_BYTES {
+                    // Deliver the first MAX_FILE_BYTES worth of chars
+                    let cutoff = content
+                        .char_indices()
+                        .map(|(i, _)| i)
+                        .take_while(|&i| i < MAX_FILE_BYTES)
+                        .last()
+                        .unwrap_or(MAX_FILE_BYTES);
+                    let shown_lines = content[..cutoff].lines().count();
+                    format!(
+                        "File content for {} (lines 1-{} of {} shown, file truncated — use start_line/end_line to read more):\n```\n{}\n```",
+                        path, shown_lines, total_lines, &content[..cutoff]
+                    )
+                } else {
+                    format!("File content for {}:\n```\n{}\n```", path, content)
+                }
             }
         }
         Err(e) => format!("Failed to read file {}: {}", path, e),
     }
 }
+
 
 #[cfg(test)]
 mod tests {

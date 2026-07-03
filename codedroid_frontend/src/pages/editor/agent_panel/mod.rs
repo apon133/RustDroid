@@ -1,27 +1,27 @@
-use leptos::prelude::*;
-use wasm_bindgen_futures::spawn_local;
-use gloo_storage::Storage;
 use crate::api;
 use crate::components::icon::LucideIcon;
 use crate::pages::editor::utils::file_icon;
 use crate::store;
+use gloo_storage::Storage;
+use leptos::prelude::*;
+use wasm_bindgen_futures::spawn_local;
 
-pub mod llm;
-pub mod tool_call;
-pub mod diff;
-pub mod read_file;
-pub mod propose_diff;
-pub mod write_file;
-pub mod scan_project;
-pub mod run_command;
 pub mod delete_file;
-pub mod search_grep;
-pub mod list_dir;
+pub mod diff;
 pub mod get_definition;
+pub mod list_dir;
+pub mod llm;
+pub mod propose_diff;
+pub mod read_file;
+pub mod run_command;
+pub mod scan_project;
+pub mod search_grep;
+pub mod tool_call;
+pub mod write_file;
 
+pub use diff::{apply_search_replace, generate_line_diff};
 pub use llm::{call_llm, ChatMessage};
 pub use tool_call::{parse_tool_call, ToolCall};
-pub use diff::{apply_search_replace, generate_line_diff};
 
 const SYSTEM_PROMPT: &str = r#"You are Antigravity, a highly capable autonomous AI coding agent with 20 years of experience.
 You can read files, write files, delete files, scan the project directory, run terminal commands, grep search patterns, list directories, look up symbol definitions, and propose code changes.
@@ -98,15 +98,26 @@ CRITICAL RULES FOR AUTONOMY:
 
 fn format_system_message(content: &str) -> (String, &'static str, &'static str) {
     if content.contains("File content for") {
-        let path = content.split("File content for ").nth(1)
+        let path = content
+            .split("File content for ")
+            .nth(1)
             .and_then(|s| s.split(':').next())
             .map(|s| s.split(' ').next().unwrap_or(s))
             .unwrap_or("file");
         (format!("Read file {}", path), "file", "var(--accent)")
     } else if content.contains("Command executed with status:") {
-        let status = if content.contains("Success") { "Success" } else { "Failed" };
-        let cmd = content.split("Stdout:").next()
-            .map(|s| s.replace("Command executed with status: Success", "").replace("Command executed with status: Failed", ""))
+        let status = if content.contains("Success") {
+            "Success"
+        } else {
+            "Failed"
+        };
+        let cmd = content
+            .split("Stdout:")
+            .next()
+            .map(|s| {
+                s.replace("Command executed with status: Success", "")
+                    .replace("Command executed with status: Failed", "")
+            })
             .unwrap_or_default();
         let cmd_trimmed = cmd.trim();
         let label = if !cmd_trimmed.is_empty() {
@@ -116,13 +127,23 @@ fn format_system_message(content: &str) -> (String, &'static str, &'static str) 
         };
         (label, "code", "var(--accent2)")
     } else if content.contains("Project files:") {
-        ("Scanned project structure".to_string(), "folder", "var(--orange)")
+        (
+            "Scanned project structure".to_string(),
+            "folder",
+            "var(--orange)",
+        )
     } else if content.contains("Successfully proposed diff for") {
-        let file = content.split("Successfully proposed diff for ").nth(1)
+        let file = content
+            .split("Successfully proposed diff for ")
+            .nth(1)
             .and_then(|s| s.split(' ').next())
             .map(|s| s.trim_end_matches('.'))
             .unwrap_or("file");
-        (format!("Proposed changes for {}", file), "git-branch", "var(--green)")
+        (
+            format!("Proposed changes for {}", file),
+            "git-branch",
+            "var(--green)",
+        )
     } else if content.contains("File written successfully") {
         ("Wrote file content".to_string(), "check", "var(--green)")
     } else if content.contains("Found definition in") {
@@ -130,7 +151,11 @@ fn format_system_message(content: &str) -> (String, &'static str, &'static str) 
     } else if content.contains("Listed directory") {
         ("Listed directory".to_string(), "list", "var(--text2)")
     } else if content.contains("Search matches in project") {
-        ("Grep search complete".to_string(), "search", "var(--accent)")
+        (
+            "Grep search complete".to_string(),
+            "search",
+            "var(--accent)",
+        )
     } else if content.contains("Error") || content.contains("Failed") {
         ("Action error".to_string(), "x", "var(--red)")
     } else {
@@ -141,7 +166,7 @@ fn format_system_message(content: &str) -> (String, &'static str, &'static str) 
 fn render_assistant_content(content: String) -> impl IntoView {
     let mut parts = Vec::new();
     let mut remaining = content.as_str();
-    
+
     while let Some(start_idx) = remaining.find("```") {
         let before = &remaining[..start_idx];
         if !before.is_empty() {
@@ -151,25 +176,28 @@ fn render_assistant_content(content: String) -> impl IntoView {
                 </p>
             }.into_any());
         }
-        
+
         let after_ticks = &remaining[start_idx + 3..];
         if let Some(end_idx) = after_ticks.find("```") {
             let code_block = &after_ticks[..end_idx];
-            
+
             let mut lines = code_block.lines();
             let first_line = lines.next().unwrap_or("");
-            let lang = if first_line.chars().all(|c| c.is_alphanumeric()) && !first_line.is_empty() {
+            let lang = if first_line.chars().all(|c| c.is_alphanumeric()) && !first_line.is_empty()
+            {
                 first_line
             } else {
                 ""
             };
-            
+
             let code_content = if !lang.is_empty() {
-                code_block[lang.len()..].trim_start_matches('\n').to_string()
+                code_block[lang.len()..]
+                    .trim_start_matches('\n')
+                    .to_string()
             } else {
                 code_block.to_string()
             };
-            
+
             parts.push(view! {
                 <div style="margin: 8px 0; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); overflow: hidden; box-shadow: var(--shadow-sm);">
                     {if !lang.is_empty() {
@@ -186,7 +214,7 @@ fn render_assistant_content(content: String) -> impl IntoView {
                     </pre>
                 </div>
             }.into_any());
-            
+
             remaining = &after_ticks[end_idx + 3..];
         } else {
             parts.push(view! {
@@ -198,7 +226,7 @@ fn render_assistant_content(content: String) -> impl IntoView {
             break;
         }
     }
-    
+
     if !remaining.is_empty() {
         parts.push(view! {
             <p style="white-space: pre-wrap; font-size:13px; line-height:1.5; margin:0 0 8px 0; color:var(--text)">
@@ -206,7 +234,7 @@ fn render_assistant_content(content: String) -> impl IntoView {
             </p>
         }.into_any());
     }
-    
+
     parts.collect_view()
 }
 
@@ -255,9 +283,12 @@ pub fn AgentPanel(
         }
     });
 
-    let proposed_changes = use_context::<RwSignal<Vec<(String, String)>>>().expect("proposed_changes signal to be provided");
-    let diff_actions = use_context::<crate::pages::editor::AgentDiffActions>().expect("AgentDiffActions context to be provided");
-    let accept_change = StoredValue::new(move |path, content| diff_actions.accept.run((path, content)));
+    let proposed_changes = use_context::<RwSignal<Vec<(String, String)>>>()
+        .expect("proposed_changes signal to be provided");
+    let diff_actions = use_context::<crate::pages::editor::AgentDiffActions>()
+        .expect("AgentDiffActions context to be provided");
+    let accept_change =
+        StoredValue::new(move |path, content| diff_actions.accept.run((path, content)));
     let reject_change = StoredValue::new(move |path| diff_actions.reject.run(path));
 
     // Inline action handlers are used below to avoid FnOnce constraint issues
@@ -268,11 +299,11 @@ pub fn AgentPanel(
         let open_file = open_file.clone();
         let show_snack = show_snack.clone();
         let refresh_files = refresh_files.clone();
-        
+
         move || {
             let settings = store::load_settings();
             let mut history = chat_history.get_untracked();
-            
+
             if history.is_empty() {
                 return;
             }
@@ -286,14 +317,14 @@ pub fn AgentPanel(
             spawn_local(async move {
                 abort_requested.set(false);
                 agent_status.set("Thinking...".to_string());
-                
+
                 let resolved_path_str = resolved_path.get_untracked();
                 let mut loop_count = 0;
-                const MAX_LOOPS: usize = 10;
+                let max_loops = settings.max_loops;
 
-                while loop_count < MAX_LOOPS {
+                while loop_count < max_loops {
                     loop_count += 1;
-                    
+
                     if abort_requested.get() {
                         history.push(ChatMessage {
                             role: "system".to_string(),
@@ -302,17 +333,18 @@ pub fn AgentPanel(
                         chat_history.set(history.clone());
                         break;
                     }
-                    
+
                     // Build the API message stack with workspace context and optional personas
                     let mut system_prompt = SYSTEM_PROMPT.to_string();
-                    
+
                     if settings.agent_caveman {
                         system_prompt.push_str("\n\n=== PERSONA: CAVEMAN MODE ===\n");
                         system_prompt.push_str("- Respond terse like smart caveman. All technical substance stay. Only fluff die.\n");
                         system_prompt.push_str("- Drop: articles (a/an/the), filler (just/really/basically/actually/simply), pleasantries (sure/certainly/of course/happy to), hedging. Fragments OK. Short synonyms (big not extensive, fix not 'implement a solution for'). No tool-call narration, no decorative tables/emoji.\n");
-                        system_prompt.push_str("- Pattern: `[thing] [action] [reason]. [next step].`\n");
+                        system_prompt
+                            .push_str("- Pattern: `[thing] [action] [reason]. [next step].`\n");
                     }
-                    
+
                     if settings.agent_ponytail {
                         system_prompt.push_str("\n\n=== PERSONA: PONYTAIL MODE ===\n");
                         system_prompt.push_str("- Enforce lazy senior developer mode. Lazy means efficient, not careless. The best code is the code never written.\n");
@@ -330,8 +362,11 @@ pub fn AgentPanel(
                     system_prompt.push_str("\nIf a tool is not available/implemented (e.g. deleting directories, moving/renaming files, copying files, performing advanced git operations, deleting a file if delete_file is not desired, etc.), you MUST generate and execute a shell command via the <run_command> tool.");
                     system_prompt.push_str("\nGenerate commands compatible with: ");
                     match settings.command_target_os.as_str() {
-                        "unix" => system_prompt.push_str("Unix / Linux / macOS (e.g. rm -rf, mv, cp)"),
-                        "windows" => system_prompt.push_str("Windows (e.g. rmdir /s /q, move, copy, del /f /q)"),
+                        "unix" => {
+                            system_prompt.push_str("Unix / Linux / macOS (e.g. rm -rf, mv, cp)")
+                        }
+                        "windows" => system_prompt
+                            .push_str("Windows (e.g. rmdir /s /q, move, copy, del /f /q)"),
                         _ => {
                             #[cfg(windows)]
                             system_prompt.push_str("Windows");
@@ -344,20 +379,44 @@ pub fn AgentPanel(
                         settings.command_allow_unsafe
                     ));
                     if settings.command_shell != "auto" {
-                        system_prompt.push_str(&format!(
-                            "\nTarget Shell: {}",
-                            settings.command_shell
-                        ));
+                        system_prompt
+                            .push_str(&format!("\nTarget Shell: {}", settings.command_shell));
                     }
                     system_prompt.push_str("\n===========================================");
 
-                    let mut api_messages = vec![
-                        ChatMessage {
-                            role: "system".to_string(),
-                            content: system_prompt,
+                    // ponytail: sliding window keeps context O(constant).
+                    // Window = 30 msgs. The first user message is always pinned
+                    // so the agent retains the original objective even when it
+                    // slides out of the window.
+                    // Ceiling: 30 msgs * ~2 KB avg ≈ 60 KB context per call.
+                    // Upgrade: replace with a rolling summarisation step when
+                    // sessions routinely exceed a few hundred messages.
+                    const CTX_WINDOW: usize = 30;
+                    let windowed: Vec<ChatMessage> = if history.len() > CTX_WINDOW {
+                        let first_user = history.iter().find(|m| m.role == "user").cloned();
+                        let tail = history[history.len() - CTX_WINDOW..].to_vec();
+                        // Prepend first user msg if it isn't already in the tail
+                        if let Some(fu) = first_user {
+                            let already_in = tail.iter().any(|m| m.role == "user" && m.content == fu.content);
+                            if !already_in {
+                                let mut w = vec![fu];
+                                w.extend(tail);
+                                w
+                            } else {
+                                tail
+                            }
+                        } else {
+                            tail
                         }
-                    ];
-                    api_messages.extend(history.clone());
+                    } else {
+                        history.clone()
+                    };
+
+                    let mut api_messages = vec![ChatMessage {
+                        role: "system".to_string(),
+                        content: system_prompt,
+                    }];
+                    api_messages.extend(windowed);
 
                     let llm_res = call_llm(&resolved_path_str, &settings, api_messages).await;
                     if abort_requested.get() {
@@ -381,227 +440,292 @@ pub fn AgentPanel(
                             // Parse for tool calls
                             if let Some(tool) = parse_tool_call(&ai_response) {
                                 match tool {
-                                    ToolCall::ReadFile { path, start_line, end_line } => {
-                                         if let (Some(s), Some(e)) = (start_line, end_line) {
-                                             agent_status.set(format!("Reading file: {} (lines {}-{})...", path, s, e));
-                                         } else {
-                                             agent_status.set(format!("Reading file: {}...", path));
-                                         }
-                                         let result_msg = read_file::execute(&resolved_path_str, &path, start_line, end_line).await;
-                                         if abort_requested.get() {
-                                             history.push(ChatMessage {
-                                                 role: "system".to_string(),
-                                                 content: "Agent execution stopped by user.".to_string(),
-                                             });
-                                             chat_history.set(history.clone());
-                                             break;
-                                         }
-                                         history.push(ChatMessage {
-                                             role: "system".to_string(),
-                                             content: result_msg,
-                                         });
-                                         chat_history.set(history.clone());
-                                     }
-                                     ToolCall::ProposeDiff { path, new_content: edit_block } => {
-                                         agent_status.set(format!("Proposing diff: {}...", path));
-                                         let full_path = format!("{}/{}", resolved_path_str, path);
-                                         
-                                         // Read existing content to build line diff
-                                         let current_content = match api::read_file_api(&full_path).await {
-                                             Ok(resp) if resp.error.is_empty() => resp.content,
-                                             _ => String::new(),
-                                         };
+                                    ToolCall::ReadFile {
+                                        path,
+                                        start_line,
+                                        end_line,
+                                    } => {
+                                        if let (Some(s), Some(e)) = (start_line, end_line) {
+                                            agent_status.set(format!(
+                                                "Reading file: {} (lines {}-{})...",
+                                                path, s, e
+                                            ));
+                                        } else {
+                                            agent_status.set(format!("Reading file: {}...", path));
+                                        }
+                                        let result_msg = read_file::execute(
+                                            &resolved_path_str,
+                                            &path,
+                                            start_line,
+                                            end_line,
+                                        )
+                                        .await;
+                                        if abort_requested.get() {
+                                            history.push(ChatMessage {
+                                                role: "system".to_string(),
+                                                content: "Agent execution stopped by user."
+                                                    .to_string(),
+                                            });
+                                            chat_history.set(history.clone());
+                                            break;
+                                        }
+                                        history.push(ChatMessage {
+                                            role: "system".to_string(),
+                                            content: result_msg,
+                                        });
+                                        chat_history.set(history.clone());
+                                    }
+                                    ToolCall::ProposeDiff {
+                                        path,
+                                        new_content: edit_block,
+                                    } => {
+                                        agent_status.set(format!("Proposing diff: {}...", path));
+                                        let full_path = format!("{}/{}", resolved_path_str, path);
 
-                                         match apply_search_replace(&current_content, &edit_block) {
-                                             Ok(new_content) => {
-                                                 let diff = generate_line_diff(&current_content, &new_content);
-                                                 
-                                                 // Store diff in LocalStorage
-                                                 let diff_key = format!("agent-diff:{}:{}", project_id, path);
-                                                 let _ = gloo_storage::LocalStorage::set(&diff_key, &diff);
+                                        // Read existing content to build line diff
+                                        let current_content =
+                                            match api::read_file_api(&full_path).await {
+                                                Ok(resp) if resp.error.is_empty() => resp.content,
+                                                _ => String::new(),
+                                            };
 
-                                                 // Update proposed changes list
-                                                 proposed_changes.update(|list| {
-                                                     list.retain(|(p, _)| p != &path);
-                                                     list.push((path.clone(), new_content.clone()));
-                                                 });
+                                        match apply_search_replace(&current_content, &edit_block) {
+                                            Ok(new_content) => {
+                                                let diff = generate_line_diff(
+                                                    &current_content,
+                                                    &new_content,
+                                                );
 
-                                                 show_snack.run(format!("Diff proposed for {}!", path));
-                                                 
-                                                 // Open virtual diff view
-                                                 open_file.run(format!("agent-diff://{}", path));
+                                                // Store diff in LocalStorage
+                                                let diff_key =
+                                                    format!("agent-diff:{}:{}", project_id, path);
+                                                let _ = gloo_storage::LocalStorage::set(
+                                                    &diff_key, &diff,
+                                                );
 
-                                                 history.push(ChatMessage {
+                                                // Update proposed changes list
+                                                proposed_changes.update(|list| {
+                                                    list.retain(|(p, _)| p != &path);
+                                                    list.push((path.clone(), new_content.clone()));
+                                                });
+
+                                                show_snack
+                                                    .run(format!("Diff proposed for {}!", path));
+
+                                                // Open virtual diff view
+                                                open_file.run(format!("agent-diff://{}", path));
+
+                                                history.push(ChatMessage {
                                                      role: "system".to_string(),
                                                      content: format!("Successfully proposed diff for {}. Waiting for user's approval (Accept/Reject).", path),
                                                  });
-                                                 chat_history.set(history.clone());
-                                                 break; // Pause loop to wait for user accept/reject
-                                             }
-                                             Err(err_msg) => {
-                                                 history.push(ChatMessage {
-                                                     role: "system".to_string(),
-                                                     content: format!("Error applying search/replace block: {}", err_msg),
-                                                 });
-                                                 chat_history.set(history.clone());
-                                             }
-                                         }
-                                     }
-                                     ToolCall::WriteFile { path, content } => {
-                                         agent_status.set(format!("Writing file: {}...", path));
-                                         let result_msg = write_file::execute(&resolved_path_str, &path, &content).await;
-                                         if abort_requested.get() {
-                                             history.push(ChatMessage {
-                                                 role: "system".to_string(),
-                                                 content: "Agent execution stopped by user.".to_string(),
-                                             });
-                                             chat_history.set(history.clone());
-                                             break;
-                                         }
-                                         if result_msg.starts_with("File written successfully") {
-                                             // Sync editor cache
-                                             let rel_key = store::file_key(&project_id, &path);
-                                             store::save_file(&rel_key, &content);
+                                                chat_history.set(history.clone());
+                                                break; // Pause loop to wait for user accept/reject
+                                            }
+                                            Err(err_msg) => {
+                                                history.push(ChatMessage {
+                                                    role: "system".to_string(),
+                                                    content: format!(
+                                                        "Error applying search/replace block: {}",
+                                                        err_msg
+                                                    ),
+                                                });
+                                                chat_history.set(history.clone());
+                                            }
+                                        }
+                                    }
+                                    ToolCall::WriteFile { path, content } => {
+                                        agent_status.set(format!("Writing file: {}...", path));
+                                        let result_msg = write_file::execute(
+                                            &resolved_path_str,
+                                            &path,
+                                            &content,
+                                        )
+                                        .await;
+                                        if abort_requested.get() {
+                                            history.push(ChatMessage {
+                                                role: "system".to_string(),
+                                                content: "Agent execution stopped by user."
+                                                    .to_string(),
+                                            });
+                                            chat_history.set(history.clone());
+                                            break;
+                                        }
+                                        if result_msg.starts_with("File written successfully") {
+                                            // Sync editor cache
+                                            let rel_key = store::file_key(&project_id, &path);
+                                            store::save_file(&rel_key, &content);
 
-                                             let full_path = format!("{}/{}", resolved_path_str, path);
-                                             let abs_key = store::file_key(&project_id, &full_path);
-                                             store::save_file(&abs_key, &content);
+                                            let full_path =
+                                                format!("{}/{}", resolved_path_str, path);
+                                            let abs_key = store::file_key(&project_id, &full_path);
+                                            store::save_file(&abs_key, &content);
 
-                                             // Trigger file list refresh
-                                             refresh_files.run(());
+                                            // Trigger file list refresh
+                                            refresh_files.run(());
 
-                                             // Open the newly written file
-                                             open_file.run(path.clone());
-                                         }
-                                         history.push(ChatMessage {
-                                             role: "system".to_string(),
-                                             content: result_msg,
-                                         });
-                                         chat_history.set(history.clone());
-                                     }
-                                     ToolCall::ScanProject => {
-                                         agent_status.set("Scanning directory...".to_string());
-                                         let result_msg = scan_project::execute(&resolved_path_str).await;
-                                         if abort_requested.get() {
-                                             history.push(ChatMessage {
-                                                 role: "system".to_string(),
-                                                 content: "Agent execution stopped by user.".to_string(),
-                                             });
-                                             chat_history.set(history.clone());
-                                             break;
-                                         }
-                                         history.push(ChatMessage {
-                                             role: "system".to_string(),
-                                             content: result_msg,
-                                         });
-                                         chat_history.set(history.clone());
-                                     }
-                                     ToolCall::RunCommand { command } => {
-                                         agent_status.set(format!("Running command: {}...", command));
-                                         running_cmd_str.set(command.clone());
-                                         let (result_msg, pid) = run_command::execute(&resolved_path_str, &command).await;
-                                         running_cmd_pid.set(pid);
-                                         if abort_requested.get() {
-                                             if let Some(p) = pid {
-                                                 let _ = api::stop_process(Some(p), false).await;
-                                             }
-                                             running_cmd_pid.set(None);
-                                             running_cmd_str.set(String::new());
-                                             history.push(ChatMessage {
-                                                 role: "system".to_string(),
-                                                 content: "Agent execution stopped by user.".to_string(),
-                                             });
-                                             chat_history.set(history.clone());
-                                             break;
-                                         }
-                                         running_cmd_pid.set(None);
-                                         running_cmd_str.set(String::new());
-                                         history.push(ChatMessage {
-                                             role: "system".to_string(),
-                                             content: result_msg,
-                                         });
-                                         chat_history.set(history.clone());
-                                     }
-                                     ToolCall::DeleteFile { path } => {
-                                         agent_status.set(format!("Deleting file: {}...", path));
-                                         let result_msg = delete_file::execute(&resolved_path_str, &path).await;
-                                         if abort_requested.get() {
-                                             history.push(ChatMessage {
-                                                 role: "system".to_string(),
-                                                 content: "Agent execution stopped by user.".to_string(),
-                                             });
-                                             chat_history.set(history.clone());
-                                             break;
-                                         }
-                                         if result_msg.contains("deleted successfully") {
-                                             // Clean up editor cache
-                                             let rel_key = store::file_key(&project_id, &path);
-                                             let _ = gloo_storage::LocalStorage::delete(&rel_key);
+                                            // Open the newly written file
+                                            open_file.run(path.clone());
+                                        }
+                                        history.push(ChatMessage {
+                                            role: "system".to_string(),
+                                            content: result_msg,
+                                        });
+                                        chat_history.set(history.clone());
+                                    }
+                                    ToolCall::ScanProject => {
+                                        agent_status.set("Scanning directory...".to_string());
+                                        let result_msg =
+                                            scan_project::execute(&resolved_path_str).await;
+                                        if abort_requested.get() {
+                                            history.push(ChatMessage {
+                                                role: "system".to_string(),
+                                                content: "Agent execution stopped by user."
+                                                    .to_string(),
+                                            });
+                                            chat_history.set(history.clone());
+                                            break;
+                                        }
+                                        history.push(ChatMessage {
+                                            role: "system".to_string(),
+                                            content: result_msg,
+                                        });
+                                        chat_history.set(history.clone());
+                                    }
+                                    ToolCall::RunCommand { command } => {
+                                        agent_status
+                                            .set(format!("Running command: {}...", command));
+                                        running_cmd_str.set(command.clone());
+                                        let (result_msg, pid) =
+                                            run_command::execute(&resolved_path_str, &command)
+                                                .await;
+                                        running_cmd_pid.set(pid);
+                                        if abort_requested.get() {
+                                            if let Some(p) = pid {
+                                                let _ = api::stop_process(Some(p), false).await;
+                                            }
+                                            running_cmd_pid.set(None);
+                                            running_cmd_str.set(String::new());
+                                            history.push(ChatMessage {
+                                                role: "system".to_string(),
+                                                content: "Agent execution stopped by user."
+                                                    .to_string(),
+                                            });
+                                            chat_history.set(history.clone());
+                                            break;
+                                        }
+                                        running_cmd_pid.set(None);
+                                        running_cmd_str.set(String::new());
+                                        history.push(ChatMessage {
+                                            role: "system".to_string(),
+                                            content: result_msg,
+                                        });
+                                        chat_history.set(history.clone());
+                                    }
+                                    ToolCall::DeleteFile { path } => {
+                                        agent_status.set(format!("Deleting file: {}...", path));
+                                        let result_msg =
+                                            delete_file::execute(&resolved_path_str, &path).await;
+                                        if abort_requested.get() {
+                                            history.push(ChatMessage {
+                                                role: "system".to_string(),
+                                                content: "Agent execution stopped by user."
+                                                    .to_string(),
+                                            });
+                                            chat_history.set(history.clone());
+                                            break;
+                                        }
+                                        if result_msg.contains("deleted successfully") {
+                                            // Clean up editor cache
+                                            let rel_key = store::file_key(&project_id, &path);
+                                            let _ = gloo_storage::LocalStorage::delete(&rel_key);
 
-                                             let full_path = format!("{}/{}", resolved_path_str, path);
-                                             let abs_key = store::file_key(&project_id, &full_path);
-                                             let _ = gloo_storage::LocalStorage::delete(&abs_key);
+                                            let full_path =
+                                                format!("{}/{}", resolved_path_str, path);
+                                            let abs_key = store::file_key(&project_id, &full_path);
+                                            let _ = gloo_storage::LocalStorage::delete(&abs_key);
 
-                                             // Trigger file list refresh
-                                             refresh_files.run(());
-                                         }
-                                         history.push(ChatMessage {
-                                             role: "system".to_string(),
-                                             content: result_msg,
-                                         });
-                                         chat_history.set(history.clone());
-                                     }
-                                     ToolCall::SearchGrep { query } => {
-                                         agent_status.set(format!("Searching query: {}...", query));
-                                         let result_msg = search_grep::execute(&resolved_path_str, &query).await;
-                                         if abort_requested.get() {
-                                             history.push(ChatMessage {
-                                                 role: "system".to_string(),
-                                                 content: "Agent execution stopped by user.".to_string(),
-                                             });
-                                             chat_history.set(history.clone());
-                                             break;
-                                         }
-                                         history.push(ChatMessage {
-                                             role: "system".to_string(),
-                                             content: result_msg,
-                                         });
-                                         chat_history.set(history.clone());
-                                     }
-                                     ToolCall::ListDir { path } => {
-                                         agent_status.set(format!("Listing directory: {}...", path));
-                                         let result_msg = list_dir::execute(&resolved_path_str, &path).await;
-                                         if abort_requested.get() {
-                                             history.push(ChatMessage {
-                                                 role: "system".to_string(),
-                                                 content: "Agent execution stopped by user.".to_string(),
-                                             });
-                                             chat_history.set(history.clone());
-                                             break;
-                                         }
-                                         history.push(ChatMessage {
-                                             role: "system".to_string(),
-                                             content: result_msg,
-                                         });
-                                         chat_history.set(history.clone());
-                                     }
-                                     ToolCall::GetDefinition { path, line, character } => {
-                                         agent_status.set(format!("Looking up definition at {}:{}:{}...", path, line, character));
-                                         let result_msg = get_definition::execute(&resolved_path_str, &path, line, character).await;
-                                         if abort_requested.get() {
-                                             history.push(ChatMessage {
-                                                 role: "system".to_string(),
-                                                 content: "Agent execution stopped by user.".to_string(),
-                                             });
-                                             chat_history.set(history.clone());
-                                             break;
-                                         }
-                                         history.push(ChatMessage {
-                                             role: "system".to_string(),
-                                             content: result_msg,
-                                         });
-                                         chat_history.set(history.clone());
-                                     }
+                                            // Trigger file list refresh
+                                            refresh_files.run(());
+                                        }
+                                        history.push(ChatMessage {
+                                            role: "system".to_string(),
+                                            content: result_msg,
+                                        });
+                                        chat_history.set(history.clone());
+                                    }
+                                    ToolCall::SearchGrep { query } => {
+                                        agent_status.set(format!("Searching query: {}...", query));
+                                        let result_msg =
+                                            search_grep::execute(&resolved_path_str, &query).await;
+                                        if abort_requested.get() {
+                                            history.push(ChatMessage {
+                                                role: "system".to_string(),
+                                                content: "Agent execution stopped by user."
+                                                    .to_string(),
+                                            });
+                                            chat_history.set(history.clone());
+                                            break;
+                                        }
+                                        history.push(ChatMessage {
+                                            role: "system".to_string(),
+                                            content: result_msg,
+                                        });
+                                        chat_history.set(history.clone());
+                                    }
+                                    ToolCall::ListDir { path } => {
+                                        agent_status.set(format!("Listing directory: {}...", path));
+                                        let result_msg =
+                                            list_dir::execute(&resolved_path_str, &path).await;
+                                        if abort_requested.get() {
+                                            history.push(ChatMessage {
+                                                role: "system".to_string(),
+                                                content: "Agent execution stopped by user."
+                                                    .to_string(),
+                                            });
+                                            chat_history.set(history.clone());
+                                            break;
+                                        }
+                                        history.push(ChatMessage {
+                                            role: "system".to_string(),
+                                            content: result_msg,
+                                        });
+                                        chat_history.set(history.clone());
+                                    }
+                                    ToolCall::GetDefinition {
+                                        path,
+                                        line,
+                                        character,
+                                    } => {
+                                        agent_status.set(format!(
+                                            "Looking up definition at {}:{}:{}...",
+                                            path, line, character
+                                        ));
+                                        let result_msg = get_definition::execute(
+                                            &resolved_path_str,
+                                            &path,
+                                            line,
+                                            character,
+                                        )
+                                        .await;
+                                        if abort_requested.get() {
+                                            history.push(ChatMessage {
+                                                role: "system".to_string(),
+                                                content: "Agent execution stopped by user."
+                                                    .to_string(),
+                                            });
+                                            chat_history.set(history.clone());
+                                            break;
+                                        }
+                                        history.push(ChatMessage {
+                                            role: "system".to_string(),
+                                            content: result_msg,
+                                        });
+                                        chat_history.set(history.clone());
+                                    }
+                                }
+                                if !settings.prompt_loop {
+                                    break;
                                 }
                             } else {
                                 // No tool calls found - execution loop finished
@@ -618,7 +742,7 @@ pub fn AgentPanel(
                         }
                     }
                 }
-                
+
                 agent_status.set(String::new());
             });
         }
@@ -634,7 +758,7 @@ pub fn AgentPanel(
             if !agent_status.get_untracked().is_empty() {
                 return;
             }
-            
+
             chat_history.update(|history| {
                 history.push(ChatMessage {
                     role: "user".to_string(),
@@ -642,7 +766,7 @@ pub fn AgentPanel(
                 });
             });
             input_value.set(String::new());
-            
+
             run_agent_loop();
         }
     });
@@ -725,7 +849,16 @@ pub fn AgentPanel(
                                 style="width:100%; padding:8px 10px; background:var(--bg2); border:1px solid var(--border); border-radius:6px; color:var(--text); font-size:13px; outline:none; transition:var(--transition);"
                                 on:change=move |e| {
                                     let val = event_target_value(&e);
-                                    settings.update(|s| s.ai_provider = val);
+                                    settings.update(|s| {
+                                        s.ai_provider = val.clone();
+                                        if val == "openrouter" {
+                                            s.ai_endpoint = "https://openrouter.ai/api/v1".to_string();
+                                            s.ai_model = "meta-llama/llama-3-8b-instruct:free".to_string();
+                                        } else if val == "lm-studio" {
+                                            s.ai_endpoint = "http://localhost:1234/v1".to_string();
+                                            s.ai_model = "meta-llama-3-8b-instruct".to_string();
+                                        }
+                                    });
                                     save_settings();
                                 }
                             >
@@ -753,26 +886,71 @@ pub fn AgentPanel(
                                     save_settings();
                                 }
                             />
+                            {move || (settings.get().ai_provider == "lm-studio" &&
+                                      (settings.get().ai_endpoint.contains("localhost") || settings.get().ai_endpoint.contains("127.0.0.1")))
+                                .then(|| {
+                                    let api_url = settings.get().api_url.clone();
+                                    let mut ip_suggestion = "http://<YOUR_PC_IP>:1234/v1".to_string();
+                                    if !api_url.is_empty() {
+                                        if let Some(host) = api_url.strip_prefix("http://") {
+                                            let clean_host = if let Some(slash_idx) = host.find('/') {
+                                                &host[..slash_idx]
+                                            } else {
+                                                host
+                                            };
+                                            if let Some(colon_idx) = clean_host.find(':') {
+                                                let ip = &clean_host[..colon_idx];
+                                                if ip != "localhost" && ip != "127.0.0.1" {
+                                                    ip_suggestion = format!("http://{}:1234/v1", ip);
+                                                }
+                                            } else if !clean_host.is_empty() && clean_host != "localhost" && clean_host != "127.0.0.1" {
+                                                ip_suggestion = format!("http://{}:1234/v1", clean_host);
+                                            }
+                                        }
+                                    }
+
+                                    view! {
+                                        <div style="margin-top:4px; padding:10px 12px; background:rgba(234,179,8,0.1); border:1px solid rgba(234,179,8,0.25); border-radius:6px; font-size:12px; color:#facc15; display:flex; flex-direction:column; gap:6px; line-height:1.4; width:100%">
+                                            <div style="display:flex; align-items:center; gap:6px; font-weight:600">
+                                                <span>"📱 Mobile Phone Access Tip"</span>
+                                            </div>
+                                            <div>
+                                                "If you are accessing CodeDroid from your mobile phone, "
+                                                <strong style="color:#fff">"localhost"</strong>
+                                                " refers to the phone itself. Change the endpoint above to: "
+                                            </div>
+                                            <div>
+                                                <code style="background:rgba(0,0,0,0.2); padding:2px 6px; border-radius:4px; font-family:monospace; color:#fff; word-break:break-all">{ip_suggestion}</code>
+                                            </div>
+                                            <div style="font-size:11px; opacity:0.8">
+                                                "Make sure your PC and mobile phone are on the same Wi-Fi network, and that LM Studio's Network Connection is enabled (binding to 0.0.0.0)."
+                                            </div>
+                                        </div>
+                                    }
+                                })
+                            }
                         </div>
 
                         // API Key Card
-                        <div style="display:flex; flex-direction:column; gap:6px; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px;">
-                            <span style="font-size:11px; font-weight:700; color:var(--accent2); text-transform:uppercase; letter-spacing:0.5px; display:flex; align-items:center; gap:6px;">
-                                <LucideIcon name="settings" size="12" />
-                                "API Key"
-                            </span>
-                            <input
-                                type="password"
-                                class="input"
-                                style="width:100%; padding:8px 10px; background:var(--bg2); border:1px solid var(--border); border-radius:6px; color:var(--text); font-size:13px; outline:none; transition:var(--transition);"
-                                placeholder="sk-..."
-                                prop:value=move || settings.get().ai_api_key
-                                on:input=move |e| {
-                                    settings.update(|s| s.ai_api_key = event_target_value(&e));
-                                    save_settings();
-                                }
-                            />
-                        </div>
+                        {move || (settings.get().ai_provider == "openrouter" || settings.get().ai_provider == "openai").then(|| view! {
+                            <div style="display:flex; flex-direction:column; gap:6px; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px;">
+                                <span style="font-size:11px; font-weight:700; color:var(--accent2); text-transform:uppercase; letter-spacing:0.5px; display:flex; align-items:center; gap:6px;">
+                                    <LucideIcon name="settings" size="12" />
+                                    "API Key"
+                                </span>
+                                <input
+                                    type="password"
+                                    class="input"
+                                    style="width:100%; padding:8px 10px; background:var(--bg2); border:1px solid var(--border); border-radius:6px; color:var(--text); font-size:13px; outline:none; transition:var(--transition);"
+                                    placeholder="sk-..."
+                                    prop:value=move || settings.get().ai_api_key
+                                    on:input=move |e| {
+                                        settings.update(|s| s.ai_api_key = event_target_value(&e));
+                                        save_settings();
+                                    }
+                                />
+                            </div>
+                        })}
 
                         // Model ID Card
                         <div style="display:flex; flex-direction:column; gap:6px; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px;">
@@ -784,7 +962,13 @@ pub fn AgentPanel(
                                 type="text"
                                 class="input"
                                 style="width:100%; padding:8px 10px; background:var(--bg2); border:1px solid var(--border); border-radius:6px; color:var(--text); font-size:13px; outline:none; transition:var(--transition);"
-                                placeholder="qwen2.5-coder-7b-instruct"
+                                placeholder=move || {
+                                    if settings.get().ai_provider == "openrouter" {
+                                        "meta-llama/llama-3-8b-instruct:free"
+                                    } else {
+                                        "meta-llama-3-8b-instruct"
+                                    }
+                                }
                                 prop:value=move || settings.get().ai_model
                                 on:input=move |e| {
                                     settings.update(|s| s.ai_model = event_target_value(&e));
@@ -833,6 +1017,50 @@ pub fn AgentPanel(
                                     />
                                     <span class="toggle-slider"></span>
                                 </label>
+                            </div>
+                        </div>
+
+                        // Loop Engineering Card
+                        <div style="background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px; display:flex; flex-direction:column; gap:12px">
+                            <span style="font-size:11px; font-weight:700; color:var(--accent2); text-transform:uppercase; letter-spacing:0.5px; display:flex; align-items:center; gap:6px;">
+                                <LucideIcon name="refresh-cw" size="12" />
+                                "Loop Engineering"
+                            </span>
+
+                            <div style="display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--border); padding-bottom:10px">
+                                <div>
+                                    <div style="font-size:13px; font-weight:600; color:var(--text)">"Prompt Loop Mode"</div>
+                                    <div style="font-size:11px; color:var(--text2)">"Autonomous multi-step execution"</div>
+                                </div>
+                                <label class="toggle">
+                                    <input
+                                        type="checkbox"
+                                        prop:checked=move || settings.get().prompt_loop
+                                        on:change=move |e| {
+                                            settings.update(|s| s.prompt_loop = event_target_checked(&e));
+                                            save_settings();
+                                        }
+                                    />
+                                    <span class="toggle-slider"></span>
+                                </label>
+                            </div>
+
+                            <div style="display:flex; flex-direction:column; gap:4px">
+                                <label style="font-size:12px; font-weight:600; color:var(--text)">"Max Loop Iterations"</label>
+                                <input
+                                    type="number"
+                                    min="1"
+                                    max="50"
+                                    class="input"
+                                    style="width:100%; padding:6px 8px; background:var(--bg2); border:1px solid var(--border); border-radius:6px; color:var(--text); font-size:12px; outline:none;"
+                                    prop:value=move || settings.get().max_loops.to_string()
+                                    on:input=move |e| {
+                                        if let Ok(val) = event_target_value(&e).parse::<usize>() {
+                                            settings.update(|s| s.max_loops = val);
+                                            save_settings();
+                                        }
+                                    }
+                                />
                             </div>
                         </div>
 
@@ -1008,7 +1236,7 @@ pub fn AgentPanel(
                                                 <span style="background:var(--accent); color:#fff; border-radius:10px; padding:1px 6px; font-size:10px; font-weight:800">{list.len()}</span>
                                             </span>
                                             <div style="display:flex; gap:6px">
-                                                <button class="btn" style="font-size:11px; padding:4px 8px; border-radius:4px; background:var(--accent); color:#fff; border:none;" 
+                                                <button class="btn" style="font-size:11px; padding:4px 8px; border-radius:4px; background:var(--accent); color:#fff; border:none;"
                                                     on:click=move |_| {
                                                         let current = proposed_changes.get_untracked();
                                                         for (path, content) in current {
@@ -1017,7 +1245,7 @@ pub fn AgentPanel(
                                                     }>
                                                     "Accept All"
                                                 </button>
-                                                <button class="btn" style="font-size:11px; padding:4px 8px; border-radius:4px; border:1px solid var(--border); background:transparent; color:var(--text);" 
+                                                <button class="btn" style="font-size:11px; padding:4px 8px; border-radius:4px; border:1px solid var(--border); background:transparent; color:var(--text);"
                                                     on:click=move |_| {
                                                         let current = proposed_changes.get_untracked();
                                                         for (path, _) in current {
@@ -1039,7 +1267,7 @@ pub fn AgentPanel(
                                                 let accept_cb = accept_change;
                                                 let reject_cb = reject_change;
                                                 let open_diff = open_file.clone();
-                                                
+
                                                 view! {
                                                     <div style="display:flex; align-items:center; justify-content:space-between; background:var(--bg2); border:1px solid var(--border); border-radius:6px; padding:6px 10px; gap:8px">
                                                         <div style="display:flex; align-items:center; gap:6px; cursor:pointer; overflow:hidden; flex:1"
@@ -1220,4 +1448,3 @@ pub fn AgentPanel(
         </div>
     }
 }
-

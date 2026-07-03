@@ -8,9 +8,29 @@ pub fn parse(content: &str) -> Option<ToolCall> {
     None
 }
 
+// ponytail: 8 KB cap — grep on big repos returns thousands of lines, most useless.
+const MAX_GREP_BYTES: usize = 8 * 1024;
+
+fn truncate_head(s: &str, limit: usize) -> String {
+    if s.len() <= limit {
+        return s.to_string();
+    }
+    let cutoff = s
+        .char_indices()
+        .map(|(i, _)| i)
+        .take_while(|&i| i < limit)
+        .last()
+        .unwrap_or(limit);
+    let shown = s[..cutoff].lines().count();
+    format!(
+        "{}\n[...truncated — {} lines shown, refine query to narrow results...]",
+        &s[..cutoff],
+        shown
+    )
+}
+
 pub async fn execute(resolved_path: &str, query: &str) -> String {
     let escaped_query = query.replace('"', "\\\"");
-    // Run grep command inside the project directory
     let cmd = format!(
         "grep -rnI --exclude-dir=.git --exclude-dir=target --exclude-dir=node_modules --exclude-dir=dist -e \"{}\" .",
         escaped_query
@@ -22,7 +42,9 @@ pub async fn execute(resolved_path: &str, query: &str) -> String {
             } else {
                 format!(
                     "Grep matches for query '{}':\nStdout:\n{}\nStderr:\n{}",
-                    query, resp.output, resp.error
+                    query,
+                    truncate_head(&resp.output, MAX_GREP_BYTES),
+                    resp.error.trim()
                 )
             }
         }

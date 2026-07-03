@@ -41,6 +41,10 @@ pub struct Settings {
     pub agent_caveman: bool,
     #[serde(default = "default_agent_mode")]
     pub agent_ponytail: bool,
+    #[serde(default = "default_false")]
+    pub prompt_loop: bool,
+    #[serde(default = "default_max_loops")]
+    pub max_loops: usize,
     #[serde(default = "default_command_target_os")]
     pub command_target_os: String,
     #[serde(default = "default_command_allow_unsafe")]
@@ -63,6 +67,12 @@ fn default_ai_endpoint() -> String {
 }
 fn default_agent_mode() -> bool {
     true
+}
+fn default_false() -> bool {
+    false
+}
+fn default_max_loops() -> usize {
+    10
 }
 fn default_command_target_os() -> String {
     "auto".to_string()
@@ -90,6 +100,8 @@ impl Default for Settings {
             ai_endpoint: "https://openrouter.ai/api/v1".to_string(),
             agent_caveman: true,
             agent_ponytail: true,
+            prompt_loop: false,
+            max_loops: 10,
             command_target_os: "auto".to_string(),
             command_allow_unsafe: true,
             command_shell: "auto".to_string(),
