@@ -41,6 +41,12 @@ pub struct Settings {
     pub agent_caveman: bool,
     #[serde(default = "default_agent_mode")]
     pub agent_ponytail: bool,
+    #[serde(default = "default_command_target_os")]
+    pub command_target_os: String,
+    #[serde(default = "default_command_allow_unsafe")]
+    pub command_allow_unsafe: bool,
+    #[serde(default = "default_command_shell")]
+    pub command_shell: String,
 }
 
 fn default_ai_provider() -> String {
@@ -57,6 +63,15 @@ fn default_ai_endpoint() -> String {
 }
 fn default_agent_mode() -> bool {
     true
+}
+fn default_command_target_os() -> String {
+    "auto".to_string()
+}
+fn default_command_allow_unsafe() -> bool {
+    true
+}
+fn default_command_shell() -> String {
+    "auto".to_string()
 }
 
 impl Default for Settings {
@@ -75,6 +90,9 @@ impl Default for Settings {
             ai_endpoint: "https://openrouter.ai/api/v1".to_string(),
             agent_caveman: true,
             agent_ponytail: true,
+            command_target_os: "auto".to_string(),
+            command_allow_unsafe: true,
+            command_shell: "auto".to_string(),
         }
     }
 }

@@ -232,6 +232,8 @@ pub fn AgentPanel(
     let agent_status = RwSignal::new(String::new());
     let proposed_changes = RwSignal::new(Vec::<(String, String)>::new());
     let abort_requested = RwSignal::new(false);
+    let running_cmd_pid = RwSignal::new(None::<u32>);
+    let running_cmd_str = RwSignal::new(String::new());
 
     // Save chat history to storage whenever it changes
     Effect::new({
@@ -407,6 +409,31 @@ pub fn AgentPanel(
                     system_prompt.push_str(&format!("\nProject Root: {}", resolved_path_str));
                     system_prompt.push_str("\n=========================");
 
+                    system_prompt.push_str("\n\n=== COMMAND GENERATION / EXECUTION RULE ===");
+                    system_prompt.push_str("\nIf a tool is not available/implemented (e.g. deleting directories, moving/renaming files, copying files, performing advanced git operations, deleting a file if delete_file is not desired, etc.), you MUST generate and execute a shell command via the <run_command> tool.");
+                    system_prompt.push_str("\nGenerate commands compatible with: ");
+                    match settings.command_target_os.as_str() {
+                        "unix" => system_prompt.push_str("Unix / Linux / macOS (e.g. rm -rf, mv, cp)"),
+                        "windows" => system_prompt.push_str("Windows (e.g. rmdir /s /q, move, copy, del /f /q)"),
+                        _ => {
+                            #[cfg(windows)]
+                            system_prompt.push_str("Windows");
+                            #[cfg(not(windows))]
+                            system_prompt.push_str("Unix / Linux / macOS");
+                        }
+                    }
+                    system_prompt.push_str(&format!(
+                        "\nUnsafe commands allowed (destructive deletions/modifications): {}",
+                        settings.command_allow_unsafe
+                    ));
+                    if settings.command_shell != "auto" {
+                        system_prompt.push_str(&format!(
+                            "\nTarget Shell: {}",
+                            settings.command_shell
+                        ));
+                    }
+                    system_prompt.push_str("\n===========================================");
+
                     let mut api_messages = vec![
                         ChatMessage {
                             role: "system".to_string(),
@@ -554,8 +581,15 @@ pub fn AgentPanel(
                                      }
                                      ToolCall::RunCommand { command } => {
                                          agent_status.set(format!("Running command: {}...", command));
-                                         let result_msg = run_command::execute(&resolved_path_str, &command).await;
+                                         running_cmd_str.set(command.clone());
+                                         let (result_msg, pid) = run_command::execute(&resolved_path_str, &command).await;
+                                         running_cmd_pid.set(pid);
                                          if abort_requested.get() {
+                                             if let Some(p) = pid {
+                                                 let _ = api::stop_process(Some(p), false).await;
+                                             }
+                                             running_cmd_pid.set(None);
+                                             running_cmd_str.set(String::new());
                                              history.push(ChatMessage {
                                                  role: "system".to_string(),
                                                  content: "Agent execution stopped by user.".to_string(),
@@ -563,6 +597,8 @@ pub fn AgentPanel(
                                              chat_history.set(history.clone());
                                              break;
                                          }
+                                         running_cmd_pid.set(None);
+                                         running_cmd_str.set(String::new());
                                          history.push(ChatMessage {
                                              role: "system".to_string(),
                                              content: result_msg,
@@ -882,6 +918,69 @@ pub fn AgentPanel(
                                 </label>
                             </div>
                         </div>
+
+                        // Command Execution Settings Card
+                        <div style="background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px; display:flex; flex-direction:column; gap:12px">
+                            <span style="font-size:11px; font-weight:700; color:var(--accent2); text-transform:uppercase; letter-spacing:0.5px; display:flex; align-items:center; gap:6px;">
+                                <LucideIcon name="terminal" size="12" />
+                                "Command Execution"
+                            </span>
+
+                            <div style="display:flex; flex-direction:column; gap:4px">
+                                <label style="font-size:12px; font-weight:600; color:var(--text)">"Target OS"</label>
+                                <select
+                                    class="input"
+                                    style="width:100%; padding:6px 8px; background:var(--bg2); border:1px solid var(--border); border-radius:6px; color:var(--text); font-size:12px; outline:none;"
+                                    on:change=move |e| {
+                                        let val = event_target_value(&e);
+                                        settings.update(|s| s.command_target_os = val);
+                                        save_settings();
+                                    }
+                                >
+                                    <option value="auto" selected=move || settings.get().command_target_os == "auto">"Auto (Detect)"</option>
+                                    <option value="unix" selected=move || settings.get().command_target_os == "unix">"Unix / Linux / macOS"</option>
+                                    <option value="windows" selected=move || settings.get().command_target_os == "windows">"Windows"</option>
+                                </select>
+                            </div>
+
+                            <div style="display:flex; flex-direction:column; gap:4px">
+                                <label style="font-size:12px; font-weight:600; color:var(--text)">"Target Shell"</label>
+                                <select
+                                    class="input"
+                                    style="width:100%; padding:6px 8px; background:var(--bg2); border:1px solid var(--border); border-radius:6px; color:var(--text); font-size:12px; outline:none;"
+                                    on:change=move |e| {
+                                        let val = event_target_value(&e);
+                                        settings.update(|s| s.command_shell = val);
+                                        save_settings();
+                                    }
+                                >
+                                    <option value="auto" selected=move || settings.get().command_shell == "auto">"Auto"</option>
+                                    <option value="bash" selected=move || settings.get().command_shell == "bash">"bash"</option>
+                                    <option value="zsh" selected=move || settings.get().command_shell == "zsh">"zsh"</option>
+                                    <option value="sh" selected=move || settings.get().command_shell == "sh">"sh"</option>
+                                    <option value="cmd" selected=move || settings.get().command_shell == "cmd">"cmd (cmd.exe)"</option>
+                                    <option value="powershell" selected=move || settings.get().command_shell == "powershell">"powershell (pwsh)"</option>
+                                </select>
+                            </div>
+
+                            <div style="display:flex; align-items:center; justify-content:space-between; padding-top:4px">
+                                <div>
+                                    <div style="font-size:12px; font-weight:600; color:var(--text)">"Allow Unsafe Commands"</div>
+                                    <div style="font-size:10px; color:var(--text2)">"Enable destructive actions (e.g. rm -rf)"</div>
+                                </div>
+                                <label class="toggle">
+                                    <input
+                                        type="checkbox"
+                                        prop:checked=move || settings.get().command_allow_unsafe
+                                        on:change=move |e| {
+                                            settings.update(|s| s.command_allow_unsafe = event_target_checked(&e));
+                                            save_settings();
+                                        }
+                                    />
+                                    <span class="toggle-slider"></span>
+                                </label>
+                            </div>
+                        </div>
                     </div>
                 }.into_any()
             } else {
@@ -1053,6 +1152,37 @@ pub fn AgentPanel(
 
                     // Bottom Input Section
                     <div style="padding:10px; border-top:1px solid var(--border); background:var(--bg-sidebar); display:flex; flex-direction:column; gap:8px">
+                        // Running Terminal Command Status Block
+                        {move || {
+                            if let (Some(pid), cmd_str) = (running_cmd_pid.get(), running_cmd_str.get()) {
+                                view! {
+                                    <div style="padding: 6px 10px; background: #1a1a1a; border: 1px solid var(--border); border-radius: 6px; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px;">
+                                        <div style="display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1;">
+                                            <span class="loader-spinner" style="width:10px; height:10px; border:2px solid var(--accent); border-top-color:transparent; border-radius:50%; display:inline-block; animation:agent-spin 1s linear infinite"></span>
+                                            <span style="font-family: var(--font-mono); font-size: 11px; color: var(--text); overflow: hidden; text-overflow: ellipsis;">
+                                                {format!("Terminal (PID {}): {}", pid, cmd_str)}
+                                            </span>
+                                        </div>
+                                        <button
+                                            style="background: none; border: 1px solid var(--red); color: var(--red); padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 4px;"
+                                            on:click=move |_| {
+                                                spawn_local(async move {
+                                                    let _ = api::stop_process(Some(pid), false).await;
+                                                });
+                                                running_cmd_pid.set(None);
+                                                running_cmd_str.set(String::new());
+                                            }
+                                        >
+                                            <LucideIcon name="square" size="10" />
+                                            <span>"Stop CMD"</span>
+                                        </button>
+                                    </div>
+                                }.into_any()
+                            } else {
+                                view! {}.into_any()
+                            }
+                        }}
+
                         // Agent State Indicator
                         {move || {
                             let status = agent_status.get();
@@ -1067,7 +1197,14 @@ pub fn AgentPanel(
                                         </div>
                                         <button
                                             style="background:none; border:none; color:var(--red); cursor:pointer; font-size:10px; font-weight:700; display:flex; align-items:center; gap:4px; padding:2px 6px; border-radius:4px"
-                                            on:click=move |_| abort_requested.set(true)
+                                            on:click=move |_| {
+                                                abort_requested.set(true);
+                                                if let Some(pid) = running_cmd_pid.get() {
+                                                    spawn_local(async move {
+                                                        let _ = api::stop_process(Some(pid), false).await;
+                                                    });
+                                                }
+                                            }
                                         >
                                             <LucideIcon name="square" size="10" />
                                             <span>"Stop"</span>
@@ -1080,7 +1217,7 @@ pub fn AgentPanel(
                         <div style="border: 1px solid var(--border); border-radius: 8px; background: var(--bg2); padding: 8px; display: flex; flex-direction: column; gap: 6px; box-shadow: var(--shadow-sm); transition: border-color 0.15s ease-in-out;"
                              on:focusin=move |_| {} // We can do active border color changes via CSS
                         >
-                            <textarea
+                             <textarea
                                 class="input"
                                 style="width: 100%; min-height: 50px; max-height: 150px; font-size: 13px; padding: 4px; resize: none; background: transparent; border: none; color: var(--text); outline: none; box-shadow: none;"
                                 placeholder="Ask Antigravity to edit code..."
@@ -1143,7 +1280,14 @@ pub fn AgentPanel(
                                                 <button
                                                     class="btn"
                                                     style="padding: 4px 10px; background: var(--red); color: #fff; font-weight: 600; border-radius: 4px; border: none; cursor: pointer; height: 26px; display: flex; align-items: center; justify-content: center; box-shadow: none;"
-                                                    on:click=move |_| abort_requested.set(true)
+                                                    on:click=move |_| {
+                                                        abort_requested.set(true);
+                                                        if let Some(pid) = running_cmd_pid.get() {
+                                                            spawn_local(async move {
+                                                                let _ = api::stop_process(Some(pid), false).await;
+                                                            });
+                                                        }
+                                                    }
                                                 >
                                                     <LucideIcon name="square" size="12" />
                                                 </button>
