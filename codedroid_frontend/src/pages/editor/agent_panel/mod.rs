@@ -9,13 +9,22 @@ use crate::store;
 pub mod llm;
 pub mod tool_call;
 pub mod diff;
+pub mod read_file;
+pub mod propose_diff;
+pub mod write_file;
+pub mod scan_project;
+pub mod run_command;
+pub mod delete_file;
+pub mod search_grep;
+pub mod list_dir;
+pub mod get_definition;
 
 pub use llm::{call_llm, ChatMessage};
 pub use tool_call::{parse_tool_call, ToolCall};
 pub use diff::{apply_search_replace, generate_line_diff};
 
 const SYSTEM_PROMPT: &str = r#"You are Antigravity, a highly capable autonomous AI coding agent with 20 years of experience.
-You can read files, write files, delete files, scan the project directory, run terminal commands, and propose code changes.
+You can read files, write files, delete files, scan the project directory, run terminal commands, grep search patterns, list directories, look up symbol definitions, and propose code changes.
 Use your tools to fulfill the user's objective.
 
 To interact with the project, you must use one of the following tools by outputting the specific XML-like tags. Do not explain the tool call. Call only one tool at a time, then stop and wait for the system to execute the tool and return the output.
@@ -56,6 +65,15 @@ file content here
 
 6. Delete File:
 <delete_file>relative/path/to/file</delete_file>
+
+7. Grep Search inside the project:
+<search_grep>search query</search_grep>
+
+8. List Directory structure:
+<list_dir>relative/path/to/directory</list_dir>
+
+9. Find Definition of a symbol:
+<get_definition path="relative/path/to/file" line="line_number" character="character_offset" />
 
 Guidelines:
 - Always propose changes using `<propose_diff>` for existing files. This displays a red/green diff to the user, allowing them to Accept or Reject your changes.
@@ -268,173 +286,213 @@ pub fn AgentPanel(
                             if let Some(tool) = parse_tool_call(&ai_response) {
                                 match tool {
                                     ToolCall::ReadFile { path } => {
-                                        agent_status.set(format!("Reading file: {}...", path));
-                                        let full_path = format!("{}/{}", resolved_path_str, path);
-                                        let result_msg = match api::read_file_api(&full_path).await {
-                                            Ok(resp) => {
-                                                if resp.error.is_empty() {
-                                                    format!("File content for {}:\n```\n{}\n```", path, resp.content)
-                                                } else {
-                                                    format!("Error reading {}: {}", path, resp.error)
-                                                }
-                                            }
-                                            Err(e) => format!("Failed to read file {}: {}", path, e),
-                                        };
-                                        history.push(ChatMessage {
-                                            role: "system".to_string(),
-                                            content: result_msg,
-                                        });
-                                        chat_history.set(history.clone());
-                                    }
-                                    ToolCall::ProposeDiff { path, new_content: edit_block } => {
-                                        agent_status.set(format!("Proposing diff: {}...", path));
-                                        let full_path = format!("{}/{}", resolved_path_str, path);
-                                        
-                                        // Read existing content to build line diff
-                                        let current_content = match api::read_file_api(&full_path).await {
-                                            Ok(resp) if resp.error.is_empty() => resp.content,
-                                            _ => String::new(),
-                                        };
+                                         agent_status.set(format!("Reading file: {}...", path));
+                                         let result_msg = read_file::execute(&resolved_path_str, &path).await;
+                                         if abort_requested.get() {
+                                             history.push(ChatMessage {
+                                                 role: "system".to_string(),
+                                                 content: "Agent execution stopped by user.".to_string(),
+                                             });
+                                             chat_history.set(history.clone());
+                                             break;
+                                         }
+                                         history.push(ChatMessage {
+                                             role: "system".to_string(),
+                                             content: result_msg,
+                                         });
+                                         chat_history.set(history.clone());
+                                     }
+                                     ToolCall::ProposeDiff { path, new_content: edit_block } => {
+                                         agent_status.set(format!("Proposing diff: {}...", path));
+                                         let full_path = format!("{}/{}", resolved_path_str, path);
+                                         
+                                         // Read existing content to build line diff
+                                         let current_content = match api::read_file_api(&full_path).await {
+                                             Ok(resp) if resp.error.is_empty() => resp.content,
+                                             _ => String::new(),
+                                         };
 
-                                        match apply_search_replace(&current_content, &edit_block) {
-                                            Ok(new_content) => {
-                                                let diff = generate_line_diff(&current_content, &new_content);
-                                                
-                                                // Store diff in LocalStorage
-                                                let diff_key = format!("agent-diff:{}:{}", project_id, path);
-                                                let _ = gloo_storage::LocalStorage::set(&diff_key, &diff);
+                                         match apply_search_replace(&current_content, &edit_block) {
+                                             Ok(new_content) => {
+                                                 let diff = generate_line_diff(&current_content, &new_content);
+                                                 
+                                                 // Store diff in LocalStorage
+                                                 let diff_key = format!("agent-diff:{}:{}", project_id, path);
+                                                 let _ = gloo_storage::LocalStorage::set(&diff_key, &diff);
 
-                                                // Update proposed changes list
-                                                proposed_changes.update(|list| {
-                                                    list.retain(|(p, _)| p != &path);
-                                                    list.push((path.clone(), new_content.clone()));
-                                                });
+                                                 // Update proposed changes list
+                                                 proposed_changes.update(|list| {
+                                                     list.retain(|(p, _)| p != &path);
+                                                     list.push((path.clone(), new_content.clone()));
+                                                 });
 
-                                                show_snack.run(format!("Diff proposed for {}!", path));
-                                                
-                                                // Open virtual diff view
-                                                open_file.run(format!("agent-diff://{}", path));
+                                                 show_snack.run(format!("Diff proposed for {}!", path));
+                                                 
+                                                 // Open virtual diff view
+                                                 open_file.run(format!("agent-diff://{}", path));
 
-                                                history.push(ChatMessage {
-                                                    role: "system".to_string(),
-                                                    content: format!("Successfully proposed diff for {}. Waiting for user's approval (Accept/Reject).", path),
-                                                });
-                                                chat_history.set(history.clone());
-                                                break; // Pause loop to wait for user accept/reject
-                                            }
-                                            Err(err_msg) => {
-                                                history.push(ChatMessage {
-                                                    role: "system".to_string(),
-                                                    content: format!("Error applying search/replace block: {}", err_msg),
-                                                });
-                                                chat_history.set(history.clone());
-                                            }
-                                        }
-                                    }
-                                    ToolCall::WriteFile { path, content } => {
-                                        agent_status.set(format!("Writing file: {}...", path));
-                                        let full_path = format!("{}/{}", resolved_path_str, path);
-                                        let path_clone = path.clone();
-                                        let content_clone = content.clone();
-                                        let result_msg = match api::save_file_api(&full_path, &content_clone).await {
-                                            Ok(_) => {
-                                                // Sync editor cache
-                                                let rel_key = store::file_key(&project_id, &path_clone);
-                                                store::save_file(&rel_key, &content_clone);
+                                                 history.push(ChatMessage {
+                                                     role: "system".to_string(),
+                                                     content: format!("Successfully proposed diff for {}. Waiting for user's approval (Accept/Reject).", path),
+                                                 });
+                                                 chat_history.set(history.clone());
+                                                 break; // Pause loop to wait for user accept/reject
+                                             }
+                                             Err(err_msg) => {
+                                                 history.push(ChatMessage {
+                                                     role: "system".to_string(),
+                                                     content: format!("Error applying search/replace block: {}", err_msg),
+                                                 });
+                                                 chat_history.set(history.clone());
+                                             }
+                                         }
+                                     }
+                                     ToolCall::WriteFile { path, content } => {
+                                         agent_status.set(format!("Writing file: {}...", path));
+                                         let result_msg = write_file::execute(&resolved_path_str, &path, &content).await;
+                                         if abort_requested.get() {
+                                             history.push(ChatMessage {
+                                                 role: "system".to_string(),
+                                                 content: "Agent execution stopped by user.".to_string(),
+                                             });
+                                             chat_history.set(history.clone());
+                                             break;
+                                         }
+                                         if result_msg.starts_with("File written successfully") {
+                                             // Sync editor cache
+                                             let rel_key = store::file_key(&project_id, &path);
+                                             store::save_file(&rel_key, &content);
 
-                                                let abs_key = store::file_key(&project_id, &full_path);
-                                                store::save_file(&abs_key, &content_clone);
+                                             let full_path = format!("{}/{}", resolved_path_str, path);
+                                             let abs_key = store::file_key(&project_id, &full_path);
+                                             store::save_file(&abs_key, &content);
 
-                                                // Trigger file list refresh
-                                                refresh_files.run(());
+                                             // Trigger file list refresh
+                                             refresh_files.run(());
 
-                                                // Open the newly written file
-                                                open_file.run(path_clone);
+                                             // Open the newly written file
+                                             open_file.run(path.clone());
+                                         }
+                                         history.push(ChatMessage {
+                                             role: "system".to_string(),
+                                             content: result_msg,
+                                         });
+                                         chat_history.set(history.clone());
+                                     }
+                                     ToolCall::ScanProject => {
+                                         agent_status.set("Scanning directory...".to_string());
+                                         let result_msg = scan_project::execute(&resolved_path_str).await;
+                                         if abort_requested.get() {
+                                             history.push(ChatMessage {
+                                                 role: "system".to_string(),
+                                                 content: "Agent execution stopped by user.".to_string(),
+                                             });
+                                             chat_history.set(history.clone());
+                                             break;
+                                         }
+                                         history.push(ChatMessage {
+                                             role: "system".to_string(),
+                                             content: result_msg,
+                                         });
+                                         chat_history.set(history.clone());
+                                     }
+                                     ToolCall::RunCommand { command } => {
+                                         agent_status.set(format!("Running command: {}...", command));
+                                         let result_msg = run_command::execute(&resolved_path_str, &command).await;
+                                         if abort_requested.get() {
+                                             history.push(ChatMessage {
+                                                 role: "system".to_string(),
+                                                 content: "Agent execution stopped by user.".to_string(),
+                                             });
+                                             chat_history.set(history.clone());
+                                             break;
+                                         }
+                                         history.push(ChatMessage {
+                                             role: "system".to_string(),
+                                             content: result_msg,
+                                         });
+                                         chat_history.set(history.clone());
+                                     }
+                                     ToolCall::DeleteFile { path } => {
+                                         agent_status.set(format!("Deleting file: {}...", path));
+                                         let result_msg = delete_file::execute(&resolved_path_str, &path).await;
+                                         if abort_requested.get() {
+                                             history.push(ChatMessage {
+                                                 role: "system".to_string(),
+                                                 content: "Agent execution stopped by user.".to_string(),
+                                             });
+                                             chat_history.set(history.clone());
+                                             break;
+                                         }
+                                         if result_msg.contains("deleted successfully") {
+                                             // Clean up editor cache
+                                             let rel_key = store::file_key(&project_id, &path);
+                                             let _ = gloo_storage::LocalStorage::delete(&rel_key);
 
-                                                format!("Successfully created and saved file: {}", path)
-                                            }
-                                            Err(e) => format!("Failed to write file {}: {}", path, e),
-                                        };
-                                        history.push(ChatMessage {
-                                            role: "system".to_string(),
-                                            content: result_msg,
-                                        });
-                                        chat_history.set(history.clone());
-                                    }
-                                    ToolCall::ScanProject => {
-                                        agent_status.set("Scanning directory...".to_string());
-                                        let scan_res = api::scan_project_api(&resolved_path_str).await;
-                                        if abort_requested.get() {
-                                            history.push(ChatMessage {
-                                                role: "system".to_string(),
-                                                content: "Agent execution stopped by user.".to_string(),
-                                            });
-                                            chat_history.set(history.clone());
-                                            break;
-                                        }
-                                        let result_msg = match scan_res {
-                                            Ok(resp) if resp.error.is_empty() => {
-                                                let paths: Vec<String> = resp.files.into_iter().map(|f| f.rel_path).collect();
-                                                format!("Workspace scan result. Found {} files:\n{}", paths.len(), paths.join("\n"))
-                                            }
-                                            Ok(resp) => format!("Scan error: {}", resp.error),
-                                            Err(e) => format!("Scan failed: {}", e),
-                                        };
-                                        history.push(ChatMessage {
-                                            role: "system".to_string(),
-                                            content: result_msg,
-                                        });
-                                        chat_history.set(history.clone());
-                                    }
-                                    ToolCall::RunCommand { command } => {
-                                        agent_status.set(format!("Running command: {}...", command));
-                                        let cmd_res = api::run_command_api(&resolved_path_str, &command).await;
-                                        if abort_requested.get() {
-                                            history.push(ChatMessage {
-                                                role: "system".to_string(),
-                                                content: "Agent execution stopped by user.".to_string(),
-                                            });
-                                            chat_history.set(history.clone());
-                                            break;
-                                        }
-                                        let result_msg = match cmd_res {
-                                            Ok(resp) => {
-                                                format!("Command Output:\n```\n{}\n```\nError output:\n```\n{}\n```\nSuccess: {}", resp.output, resp.error, resp.success)
-                                            }
-                                            Err(e) => format!("Command failed to run: {}", e),
-                                        };
-                                        history.push(ChatMessage {
-                                            role: "system".to_string(),
-                                            content: result_msg,
-                                        });
-                                        chat_history.set(history.clone());
-                                    }
-                                    ToolCall::DeleteFile { path } => {
-                                        agent_status.set(format!("Deleting file: {}...", path));
-                                        let full_path = format!("{}/{}", resolved_path_str, path);
-                                        let path_clone = path.clone();
-                                        let result_msg = match api::delete_file_api(&full_path, false).await {
-                                            Ok(_) => {
-                                                // Clean up editor cache
-                                                let rel_key = store::file_key(&project_id, &path_clone);
-                                                let _ = gloo_storage::LocalStorage::delete(&rel_key);
+                                             let full_path = format!("{}/{}", resolved_path_str, path);
+                                             let abs_key = store::file_key(&project_id, &full_path);
+                                             let _ = gloo_storage::LocalStorage::delete(&abs_key);
 
-                                                let abs_key = store::file_key(&project_id, &full_path);
-                                                let _ = gloo_storage::LocalStorage::delete(&abs_key);
-
-                                                // Trigger file list refresh
-                                                refresh_files.run(());
-
-                                                format!("Successfully deleted file: {}", path)
-                                            }
-                                            Err(e) => format!("Failed to delete file {}: {}", path, e),
-                                        };
-                                        history.push(ChatMessage {
-                                            role: "system".to_string(),
-                                            content: result_msg,
-                                        });
-                                        chat_history.set(history.clone());
-                                    }
+                                             // Trigger file list refresh
+                                             refresh_files.run(());
+                                         }
+                                         history.push(ChatMessage {
+                                             role: "system".to_string(),
+                                             content: result_msg,
+                                         });
+                                         chat_history.set(history.clone());
+                                     }
+                                     ToolCall::SearchGrep { query } => {
+                                         agent_status.set(format!("Searching query: {}...", query));
+                                         let result_msg = search_grep::execute(&resolved_path_str, &query).await;
+                                         if abort_requested.get() {
+                                             history.push(ChatMessage {
+                                                 role: "system".to_string(),
+                                                 content: "Agent execution stopped by user.".to_string(),
+                                             });
+                                             chat_history.set(history.clone());
+                                             break;
+                                         }
+                                         history.push(ChatMessage {
+                                             role: "system".to_string(),
+                                             content: result_msg,
+                                         });
+                                         chat_history.set(history.clone());
+                                     }
+                                     ToolCall::ListDir { path } => {
+                                         agent_status.set(format!("Listing directory: {}...", path));
+                                         let result_msg = list_dir::execute(&resolved_path_str, &path).await;
+                                         if abort_requested.get() {
+                                             history.push(ChatMessage {
+                                                 role: "system".to_string(),
+                                                 content: "Agent execution stopped by user.".to_string(),
+                                             });
+                                             chat_history.set(history.clone());
+                                             break;
+                                         }
+                                         history.push(ChatMessage {
+                                             role: "system".to_string(),
+                                             content: result_msg,
+                                         });
+                                         chat_history.set(history.clone());
+                                     }
+                                     ToolCall::GetDefinition { path, line, character } => {
+                                         agent_status.set(format!("Looking up definition at {}:{}:{}...", path, line, character));
+                                         let result_msg = get_definition::execute(&resolved_path_str, &path, line, character).await;
+                                         if abort_requested.get() {
+                                             history.push(ChatMessage {
+                                                 role: "system".to_string(),
+                                                 content: "Agent execution stopped by user.".to_string(),
+                                             });
+                                             chat_history.set(history.clone());
+                                             break;
+                                         }
+                                         history.push(ChatMessage {
+                                             role: "system".to_string(),
+                                             content: result_msg,
+                                         });
+                                         chat_history.set(history.clone());
+                                     }
                                 }
                             } else {
                                 // No tool calls found - execution loop finished
