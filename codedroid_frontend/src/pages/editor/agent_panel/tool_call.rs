@@ -1,6 +1,6 @@
 #[derive(Clone, PartialEq, Debug)]
 pub enum ToolCall {
-    ReadFile { path: String },
+    ReadFile { path: String, start_line: Option<u32>, end_line: Option<u32> },
     ProposeDiff { path: String, new_content: String },
     WriteFile { path: String, content: String },
     ScanProject,

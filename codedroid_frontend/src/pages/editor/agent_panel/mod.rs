@@ -31,7 +31,9 @@ To interact with the project, you must use one of the following tools by outputt
 
 Available Tools:
 
-1. Read a File:
+1. Read a File (with optional line ranges to save tokens):
+<read_file path="relative/path/to/file" start_line="10" end_line="50" />
+Or read the entire file using:
 <read_file>relative/path/to/file</read_file>
 
 2. Propose Code Change (Diff) for an existing file:
@@ -302,9 +304,13 @@ pub fn AgentPanel(
                             // Parse for tool calls
                             if let Some(tool) = parse_tool_call(&ai_response) {
                                 match tool {
-                                    ToolCall::ReadFile { path } => {
-                                         agent_status.set(format!("Reading file: {}...", path));
-                                         let result_msg = read_file::execute(&resolved_path_str, &path).await;
+                                    ToolCall::ReadFile { path, start_line, end_line } => {
+                                         if let (Some(s), Some(e)) = (start_line, end_line) {
+                                             agent_status.set(format!("Reading file: {} (lines {}-{})...", path, s, e));
+                                         } else {
+                                             agent_status.set(format!("Reading file: {}...", path));
+                                         }
+                                         let result_msg = read_file::execute(&resolved_path_str, &path, start_line, end_line).await;
                                          if abort_requested.get() {
                                              history.push(ChatMessage {
                                                  role: "system".to_string(),
