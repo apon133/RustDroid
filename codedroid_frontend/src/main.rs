@@ -9,9 +9,11 @@ mod pages;
 mod store;
 
 use pages::docs::DocsPage;
+use pages::downloads::DownloadsPage;
 use pages::editor::EditorPage;
 use pages::home::HomePage;
 use pages::settings::SettingsPage;
+use pages::terminal::TerminalPage;
 
 #[component]
 pub fn App() -> impl IntoView {
@@ -24,6 +26,9 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("/editor/:id") view=EditorPage />
                     <Route path=path!("/settings") view=SettingsPage />
                     <Route path=path!("/docs") view=DocsPage />
+                    <Route path=path!("/downloads") view=DownloadsPage />
+                    <Route path=path!("/terminal") view=TerminalPage />
+                    <Route path=path!("/terminal/:id") view=TerminalPage />
                 </Routes>
             </div>
         </Router>

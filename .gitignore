@@ -1,3 +1,4 @@
 .agents/
 graphify-out/
 apps/tauri_desktop/src/
+apps/flutter_android/

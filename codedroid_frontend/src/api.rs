@@ -543,6 +543,80 @@ pub async fn scan_project_api(project_path: &str) -> Result<ScanProjectResponse,
         .map_err(|e| e.to_string())
 }
 
+#[derive(serde::Serialize)]
+pub struct InstallLanguageRequest {
+    pub language: String,
+}
+
+#[derive(serde::Deserialize, Clone, PartialEq, Debug)]
+pub struct InstallLanguageResponse {
+    pub success: bool,
+    pub message: String,
+    pub output: String,
+}
+
+pub async fn install_language_api(language: &str) -> Result<InstallLanguageResponse, String> {
+    let body = InstallLanguageRequest { language: language.to_string() };
+    Request::post(&format!("{}/install_language", get_api_url()))
+        .json(&body)
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .json::<InstallLanguageResponse>()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+pub async fn cancel_installation_api() -> Result<InstallLanguageResponse, String> {
+    Request::post(&format!("{}/cancel_installation", get_api_url()))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .json::<InstallLanguageResponse>()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+pub async fn delete_language_api(key: &str) -> Result<InstallLanguageResponse, String> {
+    let body = InstallLanguageRequest {
+        language: key.to_string(),
+    };
+    Request::post(&format!("{}/delete_language", get_api_url()))
+        .json(&body)
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .json::<InstallLanguageResponse>()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[derive(serde::Serialize)]
+pub struct CheckLanguageRequest {
+    pub language: String,
+}
+
+#[derive(serde::Deserialize, Clone, PartialEq, Debug)]
+pub struct CheckLanguageResponse {
+    pub installed: bool,
+    pub language: String,
+}
+
+pub async fn check_language_api(language: &str) -> Result<CheckLanguageResponse, String> {
+    let body = CheckLanguageRequest { language: language.to_string() };
+    Request::post(&format!("{}/install_language/check", get_api_url()))
+        .json(&body)
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .json::<CheckLanguageResponse>()
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[derive(serde::Deserialize)]
 struct StartTerminalResponse {
     session_id: String,
@@ -1191,5 +1265,52 @@ pub async fn get_symbols_api(
         .await
         .map_err(|e| e.to_string())
 }
+
+#[derive(serde::Deserialize, serde::Serialize, Clone, Debug, PartialEq)]
+pub struct GitConfigResponse {
+    pub success: bool,
+    pub user_name: Option<String>,
+    pub user_email: Option<String>,
+    pub error: Option<String>,
+}
+
+pub async fn git_get_config_api(project_path: &str) -> Result<GitConfigResponse, String> {
+    let body = GitRequest { project_path: project_path.to_string() };
+    Request::post(&format!("{}/git/config/get", get_api_url()))
+        .json(&body)
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .json::<GitConfigResponse>()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+pub async fn git_set_config_api(
+    project_path: &str,
+    user_name: &str,
+    user_email: &str,
+    github_token: &str,
+    global: bool,
+) -> Result<GitCommandResponse, String> {
+    let body = serde_json::json!({
+        "project_path": project_path,
+        "user_name": user_name,
+        "user_email": user_email,
+        "github_token": if github_token.is_empty() { None } else { Some(github_token) },
+        "global": global,
+    });
+    Request::post(&format!("{}/git/config/set", get_api_url()))
+        .json(&body)
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .json::<GitCommandResponse>()
+        .await
+        .map_err(|e| e.to_string())
+}
+
 
 

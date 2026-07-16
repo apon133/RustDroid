@@ -38,10 +38,9 @@ pub fn highlight_code(code: &str, ext: &str) -> String {
         "c" => "c",
         "cpp" | "c++" => "cpp",
         "ruby" | "rb" => "rb",
-        "java" => "java",
         "dart" | "kt" | "kotlin" => "java",
         "tsx" | "jsx" => "js",
-        "swift" => "cs",
+        "swift" | "csharp" | "cs" => "cs",
         "vue" | "svelte" => "html",
         _ => ext,
     };
@@ -62,7 +61,7 @@ pub fn highlight_code_lines(code: &str, ext: &str) -> Vec<String> {
     let mapped_ext = match ext {
         "dart" | "kt" => "java",
         "ts" | "tsx" | "jsx" => "js",
-        "swift" => "cs",
+        "swift" | "cs" => "cs",
         "vue" | "svelte" => "html",
         _ => ext,
     };
@@ -106,11 +105,11 @@ pub fn file_to_lsp_lang(filename: &str) -> String {
         "go" => "go".to_string(),
         "c" | "h" => "c".to_string(),
         "cpp" | "hpp" | "cc" => "cpp".to_string(),
-        "java" => "java".to_string(),
         "dart" => "dart".to_string(),
         "rb" => "ruby".to_string(),
         "kt" => "kotlin".to_string(),
         "swift" => "swift".to_string(),
+        "cs" => "csharp".to_string(),
         "html" | "htm" => "html".to_string(),
         "css" => "css".to_string(),
         "vue" => "vue".to_string(),
@@ -153,11 +152,11 @@ pub fn is_project_source_file(filename: &str, _lang: &str) -> bool {
             | "cpp"
             | "hpp"
             | "cc"
-            | "java"
             | "dart"
             | "rb"
             | "kt"
             | "swift"
+            | "cs"
             | "html"
             | "htm"
             | "css"
@@ -188,7 +187,7 @@ pub fn file_lang_name(name: &str) -> &'static str {
         return "Python Config";
     }
     if lower_name == "build.gradle" || lower_name == "pom.xml" {
-        return "Java Config";
+        return "Build Config";
     }
     if lower_name == "composer.json" {
         return "PHP Config";
@@ -204,7 +203,6 @@ pub fn file_lang_name(name: &str) -> &'static str {
         "tsx" => "React TS",
         "vue" => "Vue",
         "svelte" => "Svelte",
-        "java" => "Java",
         "dart" => "Dart",
         "c" => "C",
         "cpp" => "C++",
@@ -281,6 +279,12 @@ pub fn file_icon(name: &str) -> &'static str {
     if lower_name == "angular.json" {
         return "/assets/icons/angular.svg";
     }
+    if lower_name == "remix.config.js" || lower_name == "remix.config.ts" {
+        return "/assets/icons/remix.svg";
+    }
+    if lower_name == ".gitignore" || lower_name == ".gitattributes" || lower_name == ".gitmodules" {
+        return "/assets/icons/git.svg";
+    }
 
     match file_extension(name).to_lowercase().as_str() {
         "rs" => "/assets/icons/rust.svg",
@@ -292,7 +296,6 @@ pub fn file_icon(name: &str) -> &'static str {
         "tsx" => "/assets/icons/react.svg",
         "vue" => "/assets/icons/vue.svg",
         "svelte" => "/assets/icons/svelte.svg",
-        "java" => "/assets/icons/java.svg",
         "dart" => "/assets/icons/dart.svg",
         "c" | "h" => "/assets/icons/c.svg",
         "cpp" | "hpp" | "cc" => "/assets/icons/cpp.svg",
@@ -829,7 +832,7 @@ pub fn get_matching_diagnostics(
     diags
         .iter()
         .filter(|d| {
-            let file_matches = d.file.is_none() || d.file.as_ref() == active_file;
+            let file_matches = is_diagnostic_file_match(d.file.as_deref(), active_file.map(|s| s.as_str()));
             if !file_matches {
                 return false;
             }
@@ -941,6 +944,31 @@ pub fn is_media_file(name: &str) -> bool {
         || lower.ends_with(".wav")
         || lower.ends_with(".aac")
         || lower.ends_with(".m4a")
+}
+
+pub fn is_diagnostic_file_match(diag_file: Option<&str>, active_file: Option<&str>) -> bool {
+    match (diag_file, active_file) {
+        (None, _) => true,
+        (_, None) => false,
+        (Some(df), Some(af)) => {
+            if df == af {
+                return true;
+            }
+            let clean = |s: &str| -> String {
+                let s_clean = s.strip_prefix("file://").unwrap_or(s).replace('\\', "/");
+                s_clean.trim_start_matches('/').to_string()
+            };
+            let df_c = clean(df);
+            let af_c = clean(af);
+            if df_c == af_c {
+                return true;
+            }
+            if df_c.ends_with(&format!("/{}", af_c)) || af_c.ends_with(&format!("/{}", df_c)) {
+                return true;
+            }
+            false
+        }
+    }
 }
 
 

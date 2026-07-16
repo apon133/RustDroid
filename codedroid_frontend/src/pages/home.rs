@@ -132,14 +132,30 @@ pub fn HomePage() -> impl IntoView {
     view! {
         <div>
             <AppBar title="CodeDroid".to_string()>
-                <a href="https://github.com/apon133/CodeDroid" target="_blank" rel="noopener noreferrer" style="text-decoration:none;margin-right:8px">
-                    <button class="btn btn-icon" title="GitHub Repository">
-                        <LucideIcon name="github" size="20" />
-                    </button>
-                </a>
+                <button class="btn btn-icon" title="GitHub Repository"
+                    on:click=move |_| {
+                        if let Some(win) = web_sys::window() {
+                            let _ = win.open_with_url_and_target(
+                                "https://github.com/apon133/CodeDroid",
+                                "_blank",
+                            );
+                        }
+                    }>
+                    <LucideIcon name="github" size="20" />
+                </button>
                 <a href="/settings" style="text-decoration:none">
                     <button class="btn btn-icon" title="Settings">
                         <LucideIcon name="settings" size="20" />
+                    </button>
+                </a>
+                <a href="/downloads" style="text-decoration:none">
+                    <button class="btn btn-icon" title="Setup & Downloads">
+                        <LucideIcon name="download" size="20" />
+                    </button>
+                </a>
+                <a href="/terminal" style="text-decoration:none">
+                    <button class="btn btn-icon" title="Terminal">
+                        <LucideIcon name="terminal" size="20" />
                     </button>
                 </a>
             </AppBar>

@@ -23,7 +23,7 @@ pub use diff::{apply_search_replace, generate_line_diff};
 pub use llm::{call_llm, ChatMessage};
 pub use tool_call::{parse_tool_call, ToolCall};
 
-const SYSTEM_PROMPT: &str = r#"You are Antigravity, a highly capable autonomous AI coding agent with 20 years of experience.
+const SYSTEM_PROMPT: &str = r#"You are CodeDroid, a highly capable autonomous AI coding agent with 20 years of experience.
 You can read files, write files, delete files, scan the project directory, run terminal commands, grep search patterns, list directories, look up symbol definitions, and propose code changes.
 Use your tools to fulfill the user's objective.
 
@@ -397,7 +397,9 @@ pub fn AgentPanel(
                         let tail = history[history.len() - CTX_WINDOW..].to_vec();
                         // Prepend first user msg if it isn't already in the tail
                         if let Some(fu) = first_user {
-                            let already_in = tail.iter().any(|m| m.role == "user" && m.content == fu.content);
+                            let already_in = tail
+                                .iter()
+                                .any(|m| m.role == "user" && m.content == fu.content);
                             if !already_in {
                                 let mut w = vec![fu];
                                 w.extend(tail);
@@ -1134,7 +1136,7 @@ pub fn AgentPanel(
                     <div class="sidebar-header" style="display:flex; align-items:center; justify-content:space-between; padding:10px 14px; border-bottom:1px solid var(--border)">
                         <div style="display:flex; align-items:center; gap:8px; font-weight:600; color:var(--text)">
                             <LucideIcon name="sparkles" size="18" class="text-accent" />
-                            <span>"Antigravity Agent"</span>
+                            <span>"CodeDroid Agent"</span>
                         </div>
                         <div style="display:flex; gap:6px; align-items:center;">
                             <button class="btn-icon-sm" title="Clear Chat History" on:click=move |_| on_clear()>
@@ -1159,7 +1161,7 @@ pub fn AgentPanel(
                                     view! {
                                         <div style="text-align:center; color:var(--text2); padding:48px 20px; font-size:13px; display:flex; flex-direction:column; align-items:center; justify-content:center; min-height: 250px;">
                                             <span style="color:var(--accent); margin-bottom:16px; opacity:0.8; display:inline-block"><LucideIcon name="sparkles" size="32" /></span>
-                                            <p style="font-weight:600; margin:0 0 6px 0; color:var(--text); font-size:15px">"Antigravity AI Agent"</p>
+                                            <p style="font-weight:600; margin:0 0 6px 0; color:var(--text); font-size:15px">"CodeDroid AI Agent"</p>
                                             <span style="font-size:12px; line-height:1.5; color:var(--text2)">"I can help you build, test, and refactor code autonomously using project tools."</span>
                                             <div style="margin-top:20px; text-align:left; background:var(--bg2); border:1px solid var(--border); border-radius:6px; padding:10px; font-size:11px; width:100%; display:flex; flex-direction:column; gap:4px">
                                                 <span style="font-weight:700; color:var(--accent2)">"Try asking:"</span>
@@ -1189,7 +1191,7 @@ pub fn AgentPanel(
                                                     <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
                                                         <span style="font-size:11px; font-weight:700; color:var(--accent); display:flex; align-items:center; gap:6px;">
                                                             <LucideIcon name="sparkles" size="12" />
-                                                            "Antigravity"
+                                                            "CodeDroid"
                                                         </span>
                                                     </div>
                                                     <div style="display:flex; flex-direction:column; gap:4px;">
@@ -1365,7 +1367,7 @@ pub fn AgentPanel(
                              <textarea
                                 class="input"
                                 style="width: 100%; min-height: 50px; max-height: 150px; font-size: 13px; padding: 4px; resize: none; background: transparent; border: none; color: var(--text); outline: none; box-shadow: none;"
-                                placeholder="Ask Antigravity to edit code..."
+                                placeholder="Ask CodeDroid to edit code..."
                                 prop:value=move || input_value.get()
                                 on:input=move |e| input_value.set(event_target_value(&e))
                                 on:keydown=move |e| {

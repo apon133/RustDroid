@@ -59,7 +59,19 @@ pub async fn start_server() -> Result<(), std::io::Error> {
             post(install_language::install_language_handler),
         )
         .route(
+            "/cancel_installation",
+            post(install_language::cancel_installation_handler),
+        )
+        .route(
+            "/delete_language",
+            post(install_language::delete_language_handler),
+        )
+        .route(
             "/check_language",
+            post(install_language::check_language_handler),
+        )
+        .route(
+            "/install_language/check",
             post(install_language::check_language_handler),
         )
         .nest("/terminal", terminal::router())

@@ -276,9 +276,6 @@ fn resolve_terminal_command(project_dir: &str, lang: &str, file_path: Option<&st
             if name.ends_with(".csproj") {
                 return "dotnet run".to_string();
             }
-            if name == "pom.xml" {
-                return "mvn compile exec:java".to_string();
-            }
             if name == "build.gradle" || name == "build.gradle.kts" {
                 return "./gradlew run".to_string();
             }
@@ -313,9 +310,6 @@ fn resolve_terminal_command(project_dir: &str, lang: &str, file_path: Option<&st
                 let run_cmd = crate::utils::escape_shell_arg(&format!("./{}", bin));
                 return format!("g++ {} -o {} && {}", escaped_fp, escaped_bin, run_cmd);
             }
-            "java" if fp.ends_with(".java") => {
-                return format!("javac {} && java {}", escaped_fp, java_class_name(fp));
-            }
             "kotlin" if fp.ends_with(".kt") => {
                 return format!(
                     "kotlinc {} -include-runtime -d app.jar && java -jar app.jar",
@@ -323,7 +317,9 @@ fn resolve_terminal_command(project_dir: &str, lang: &str, file_path: Option<&st
                 )
             }
             "javascript" if fp.ends_with(".js") => return format!("node {}", escaped_fp),
-            "typescript" if fp.ends_with(".ts") => return format!("npx ts-node {}", escaped_fp),
+            "typescript" if fp.ends_with(".ts") || fp.ends_with(".tsx") => {
+                return format!("npx tsx {}", escaped_fp)
+            }
             "dart" if fp.ends_with(".dart") => return format!("dart run {}", escaped_fp),
             "scala" if fp.ends_with(".scala") => return format!("scala {}", escaped_fp),
             "haskell" if fp.ends_with(".hs") => return format!("runhaskell {}", escaped_fp),
@@ -348,7 +344,6 @@ fn resolve_terminal_command(project_dir: &str, lang: &str, file_path: Option<&st
         "python" => "python3 main.py".to_string(),
         "ruby" => "ruby main.rb".to_string(),
         "dart" => "dart run".to_string(),
-        "java" => "javac *.java && java Main".to_string(),
         "kotlin" => "kotlinc src -include-runtime -d app.jar && java -jar app.jar".to_string(),
         "c" => {
             if Path::new(&format!("{}/main.c", project_dir)).is_file() {
@@ -388,13 +383,4 @@ fn resolve_terminal_command(project_dir: &str, lang: &str, file_path: Option<&st
         }
         other => format!("echo 'No run command configured for {}'", other),
     }
-}
-
-fn java_class_name(file_path: &str) -> String {
-    file_path
-        .rsplit('/')
-        .next()
-        .unwrap_or("Main")
-        .trim_end_matches(".java")
-        .to_string()
 }

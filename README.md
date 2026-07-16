@@ -33,6 +33,9 @@
   <a href="./TERMUX_SETUP.md">
     <img src="https://img.shields.io/badge/Termux%20Setup-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Termux Setup">
   </a>
+  <a href="./docs/GITHUB_SETUP.md">
+    <img src="https://img.shields.io/badge/GitHub%20Setup-F05032?style=for-the-badge&logo=github&logoColor=white" alt="GitHub Setup">
+  </a>
   <a href="./CONTRIBUTING.md">
     <img src="https://img.shields.io/badge/Contributing-000000?style=for-the-badge&logo=github&logoColor=white" alt="Contributing">
   </a>
@@ -98,7 +101,7 @@ Unlike typical cloud-based sandboxes or emulated JS runtimes, CodeDroid exposes 
 *   **Mobile-First Touch Architecture**: Designed specifically for small touchscreens (320px–768px). Features a slide-out file explorer overlay drawer, auto-collapsing sidebar upon opening files, persistent touch targets for closing tabs, and custom layout controls utilizing CSS `100dvh` to prevent keyboard resize clipping.
 *   **Universal Drag-to-Resize Layout**: Dynamically adjust sidebars, bottom terminal consoles, and active editor split panes using intuitive touch-and-drag handle borders. Panel dimensions are persistently saved to `LocalStorage` for continuity across sessions.
 *   **Interactive Web Terminal**: Run shell commands directly using a fully connected terminal console (backed by real system PTY shells) with raw stream capturing, exit code detection, and custom termination controls.
-*   **Integrated Git Console**: Stage or unstage workspace changes, view line-by-line colored diff overlays directly inside the editor, generate commit messages with AI suggestions, clone repositories, and push/pull updates directly from the IDE sidebar.
+*   **Integrated Git Console**: Stage or unstage workspace changes, view line-by-line colored diff overlays directly inside the editor, generate commit messages with AI suggestions, clone repositories, and push/pull updates directly from the IDE sidebar. See the [GitHub Setup Guide](./docs/GITHUB_SETUP.md) for credentials configuration.
 *   **Live Reload Development Server**: Spin up a local static server inside any project directory that monitors folder modifications and dynamically injects hot-reloading scripts, bypassing manual browser refresh cycles.
 *   **Rich Media & Document Viewers**: Native tab views to render images, video playback, and audio files directly, alongside a side-by-side Markdown layout editor and previewer.
 *   **LSP-powered IntelliSense**: Floating completion panels, in-line diagnostics, hover tooltips, definition lookups, and references. Automatically hides bloated metadata subpanels on narrow screens to prevent viewport clipping.
@@ -115,50 +118,7 @@ Unlike typical cloud-based sandboxes or emulated JS runtimes, CodeDroid exposes 
 
 ### Codebase Directory Structures & Module Overview
 
-The CodeDroid architecture divides logical responsibilities across the system components. Below is a structural mapping of the codebase modules and directories:
-
-```
-CodeDroid Root
- ├── codedroid_api (Backend Crate)
- │    ├── src
- │    │    ├── main.rs               # Server setup, routing tables, and CORS policies
- │    │    ├── models.rs             # Parameter schema definitions & conversion methods
- │    │    ├── handlers.rs           # Request interceptors mapping inputs to file system and compilers
- │    │    ├── lsp.rs                # Custom JSON-RPC stdin/stdout manager for running LSPs
- │    │    ├── terminal.rs           # PTY shell session lifecycle and process terminal coordinators
- │    │    ├── git.rs                # Local git repository managers & AI commit message analyzers
- │    │    ├── live_server.rs        # Static server watching file system updates & reload injections
- │    │    ├── runner.rs             # Shell executor engine coordinating processes per runtime
- │    │    ├── error_suggestions.rs  # Rule-based diagnostic suggestions compiler
- │    │    ├── diagnostics.rs        # Asynchronous polling coordinator waiting for LSP diagnostics
- │    │    └── utils.rs              # Path, port, IP resolving & string manipulators
- │    └── Cargo.toml                 # Backend rust configurations & dependencies
- │
- ├── codedroid_frontend (Frontend Crate)
- │    ├── src
- │    │    ├── main.rs               # Leptos hydration bootstrapping and entry points
- │    │    ├── store.rs              # LocalStorage reactive store wrappers
- │    │    ├── models.rs             # Client API data contract mirroring models
- │    │    ├── api.rs                # Async web request client wrapping Gloo-Net
- │    │    └── pages
- │    │         ├── home.rs          # Project selection UI, metadata tables, templates builder
- │    │         ├── settings.rs      # Port definitions, custom server URL forms
- │    │         ├── docs.rs          # Reference manuals and language-specific instructions
- │    │         └── editor (Editor Core Page)
- │    │              ├── mod.rs      # Shell drawer, tabs manager, file navigators, previews
- │    │              ├── code_area.rs# Autocomplete dropdowns, syntax triggers, scroll synchronizers
- │    │              ├── components.rs# Resize grid panel handles, footer consoles, layout tabs
- │    │              ├── git_panel.rs# Source control UI, staging, line-diff viewers, AI message inputs
- │    │              ├── agent_panel.rs# Coding copilot assistant interactive conversation drawers
- │    │              ├── search_bar.rs# Project-wide regex finder UI
- │    │              └── utils.rs    # Syntect themes converter mapping styles
- │    └── Cargo.toml                 # Frontend WASM configurations & packages
- │
- └── apps (Native Wrappers Directory)
-      ├── flutter_android/            # Flutter app wrapping frontend for Android with localhost server
-      ├── tauri_desktop/              # Tauri wrapper bundling frontend for macOS, Windows, Linux
-      └── sync_assets.sh              # Asset synchronization builder and compiler script
-```
+The full repository tree (backend, client-side frontend, native wrapper apps, and scripts) is documented in [`PROJECT_STRUCTURE.md`](./PROJECT_STRUCTURE.md).
 
 ### Flow Diagram: Document Sync & Compilation Lifecycle
 
@@ -663,27 +623,42 @@ Manages PTY terminal session lifecycle.
 ---
 
 ### 🐙 Git API Router (`/git/*`)
-Directly integrates standard git CLI operations.
+Directly integrates standard git CLI operations. Supports auto-upstream detection and in-app setup.
 
+*   `POST /git/config/get`: Retrieve stored credentials and local git identity configuration.
+    *   **Inputs**: `project_path`
+    *   **Outputs**: `user_name`, `user_email`, `github_token`, `global` (boolean)
+*   `POST /git/config/set`: Configure local or global credentials (Username, Email, Personal Access Token).
+    *   **Inputs**: `project_path`, `user_name`, `user_email`, `github_token`, `global` (boolean)
+    *   **Outputs**: `success`, `output`, `error`
 *   `POST /git/status`: Retrieves branch status and tracked/untracked/modified status of all workspace files.
     *   **Inputs**: `project_path`
     *   **Outputs**: `branch`, `files` (array of paths and status), `error`
 *   `POST /git/stage`: Adds file changes to staging area.
     *   **Inputs**: `project_path`, `file_path`
     *   **Outputs**: `success`, `output`, `error`
+*   `POST /git/stage-all`: Stages all local changes in the repository.
+    *   **Inputs**: `project_path`
+    *   **Outputs**: `success`, `output`, `error`
 *   `POST /git/unstage`: Resets staged file changes.
     *   **Inputs**: `project_path`, `file_path`
     *   **Outputs**: `success`, `output`, `error`
-*   `POST /git/discard`: Discards modifications or deletes untracked files.
+*   `POST /git/unstage-all`: Unstages all staged changes.
+    *   **Inputs**: `project_path`
+    *   **Outputs**: `success`, `output`, `error`
+*   `POST /git/discard`: Discards modifications to a specific file.
     *   **Inputs**: `project_path`, `file_path`
+    *   **Outputs**: `success`, `output`, `error`
+*   `POST /git/discard-all`: Discards all modifications and untracked files.
+    *   **Inputs**: `project_path`
     *   **Outputs**: `success`, `output`, `error`
 *   `POST /git/commit`: Commits staged changes.
     *   **Inputs**: `project_path`, `message`
     *   **Outputs**: `success`, `output`, `error`
-*   `POST /git/push`: Pushes committed changes to remote repository.
+*   `POST /git/push`: Pushes committed changes. Automatically configures tracking branch (`-u origin <branch>`) on initial push.
     *   **Inputs**: `project_path`
     *   **Outputs**: `success`, `output`, `error`
-*   `POST /git/pull`: Pulls committed changes from remote repository.
+*   `POST /git/pull`: Pulls committed changes. Automatically falls back to pulling from `origin <branch>` if tracking branch is missing.
     *   **Inputs**: `project_path`
     *   **Outputs**: `success`, `output`, `error`
 *   `POST /git/diff_lines`: Retrieves granular line additions, edits, and deletions for syntax styling.
@@ -701,6 +676,30 @@ Directly integrates standard git CLI operations.
 *   `POST /git/ai_commit_message`: Inspects staged changes and compiles recommendations of commit messages.
     *   **Inputs**: `project_path`
     *   **Outputs**: `message`, `suggestions` (list of commit strings), `error`
+*   `POST /git/branches`: List all local and remote branches.
+    *   **Inputs**: `project_path`
+    *   **Outputs**: `active_branch`, `branches` (array of branch names)
+*   `POST /git/branch/create`: Create a new local branch.
+    *   **Inputs**: `project_path`, `branch_name`, `start_point` (optional)
+    *   **Outputs**: `success`, `error`
+*   `POST /git/branch/checkout`: Switch HEAD to a target branch.
+    *   **Inputs**: `project_path`, `branch_name`
+    *   **Outputs**: `success`, `error`
+*   `POST /git/branch/merge`: Merge target branch into current active branch.
+    *   **Inputs**: `project_path`, `branch_name`
+    *   **Outputs**: `success`, `error`
+*   `POST /git/remotes`: List configured remotes.
+    *   **Inputs**: `project_path`
+    *   **Outputs**: `remotes` (list of name, url)
+*   `POST /git/remote/add`: Add a new remote tracking repository.
+    *   **Inputs**: `project_path`, `name`, `url`
+    *   **Outputs**: `success`, `error`
+*   `POST /git/remote/remove`: Remove an existing remote tracking repository.
+    *   **Inputs**: `project_path`, `name`
+    *   **Outputs**: `success`, `error`
+*   `POST /git/remote/set-url`: Update URL for an existing remote.
+    *   **Inputs**: `project_path`, `name`, `url`
+    *   **Outputs**: `success`, `error`
 
 ---
 

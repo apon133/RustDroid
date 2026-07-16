@@ -4,6 +4,53 @@
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use std::process::Command;
+use std::sync::{Mutex, OnceLock};
+
+static ACTIVE_INSTALL_PID: OnceLock<Mutex<Option<u32>>> = OnceLock::new();
+
+fn active_install_pid() -> &'static Mutex<Option<u32>> {
+    ACTIVE_INSTALL_PID.get_or_init(|| Mutex::new(None))
+}
+
+fn run_and_track_command(mut cmd: Command) -> std::io::Result<std::process::Output> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+
+    let log_path = format!("{}/install_lang.log", termux_home());
+    let log_file = std::fs::File::create(&log_path)?;
+    cmd.stdout(log_file.try_clone()?);
+    cmd.stderr(log_file);
+
+    let mut child = cmd.spawn()?;
+    let pid = child.id();
+
+    {
+        let mut lock = active_install_pid().lock().unwrap();
+        *lock = Some(pid);
+    }
+
+    let status = child.wait();
+
+    {
+        let mut lock = active_install_pid().lock().unwrap();
+        if lock.as_ref() == Some(&pid) {
+            *lock = None;
+        }
+    }
+
+    let status = status?;
+    let output_str = std::fs::read_to_string(&log_path).unwrap_or_default();
+    let _ = std::fs::remove_file(&log_path);
+
+    Ok(std::process::Output {
+        status,
+        stdout: output_str.into_bytes(),
+        stderr: Vec::new(),
+    })
+}
 
 #[derive(Deserialize)]
 pub struct InstallLanguageRequest {
@@ -80,7 +127,9 @@ fn proot_run(args: &[&str]) -> std::io::Result<std::process::Output> {
                 "empty args",
             ));
         }
-        return Command::new(args[0]).args(&args[1..]).output();
+        let mut cmd = Command::new(args[0]);
+        cmd.args(&args[1..]);
+        return run_and_track_command(cmd);
     }
     let root = alpine_root();
     let proot_bin = proot_bin();
@@ -103,7 +152,7 @@ fn proot_run(args: &[&str]) -> std::io::Result<std::process::Output> {
         cmd.arg(a);
     }
 
-    cmd.output()
+    run_and_track_command(cmd)
 }
 
 /// Run in Termux environment directly
@@ -115,7 +164,26 @@ fn termux_run(cmd_name: &str, args: &[&str]) -> std::io::Result<std::process::Ou
     } else {
         cmd_name.to_string()
     };
-    Command::new(exe).args(args).output()
+    let mut cmd = Command::new(exe);
+    cmd.args(args);
+    run_and_track_command(cmd)
+}
+
+/// Kill orphaned package-manager processes and remove stale dpkg/apt lock
+/// files left behind by interrupted installs. Without this a fresh
+/// `pkg install` blocks forever on "Waiting for cache lock" and fails.
+fn clear_stale_apt_state() {
+    for p in ["apt-get", "dpkg", "dpkg-deb"] {
+        let _ = Command::new("pkill").args(["-9", "-f", p]).output();
+    }
+    let prefix = termux_prefix();
+    for lock in [
+        format!("{}/var/lib/dpkg/lock", prefix),
+        format!("{}/var/lib/dpkg/lock-frontend", prefix),
+        format!("{}/var/lib/apt/lists/lock", prefix),
+    ] {
+        let _ = std::fs::remove_file(&lock);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -142,9 +210,9 @@ fn get_spec(lang: &str) -> Option<LangSpec> {
             check_bin: "rustc",
         }),
         "go" => Some(LangSpec {
-            termux_pkgs: &["golang"],
+            termux_pkgs: &["golang", "gopls"],
             alpine_pkgs: &["go"],
-            post_install: &[&["go", "install", "golang.org/x/tools/gopls@latest"]],
+            post_install: &[],
             check_bin: "go",
         }),
         "python" => Some(LangSpec {
@@ -174,16 +242,18 @@ fn get_spec(lang: &str) -> Option<LangSpec> {
             post_install: &[],
             check_bin: "gcc",
         }),
-        "java" => Some(LangSpec {
-            termux_pkgs: &["openjdk-17"],
-            alpine_pkgs: &["openjdk17"],
-            post_install: &[],
-            check_bin: "java",
-        }),
         "kotlin" => Some(LangSpec {
-            termux_pkgs: &["kotlin"],
-            alpine_pkgs: &["kotlin"],
-            post_install: &[],
+            termux_pkgs: &["kotlin", "openjdk-17", "maven", "unzip"],
+            alpine_pkgs: &["kotlin", "openjdk17", "maven", "unzip"],
+            // kotlin-language-server is a JVM binary from GitHub releases — no npm needed.
+            post_install: &[&[
+                "sh", "-c",
+                "mkdir -p $HOME/.kotlin-language-server && \
+                (curl -fsSL https://github.com/fwcd/kotlin-language-server/releases/latest/download/server.zip -o /tmp/kls.zip || \
+                 wget -q https://github.com/fwcd/kotlin-language-server/releases/latest/download/server.zip -O /tmp/kls.zip) && \
+                unzip -o /tmp/kls.zip -d $HOME/.kotlin-language-server/ && \
+                chmod +x $HOME/.kotlin-language-server/server/bin/kotlin-language-server",
+            ]],
             check_bin: "kotlin",
         }),
         "ruby" => Some(LangSpec {
@@ -284,9 +354,9 @@ fn get_spec(lang: &str) -> Option<LangSpec> {
             check_bin: "sqlite3",
         }),
         "csharp" => Some(LangSpec {
-            termux_pkgs: &["dotnet-sdk-8"],
+            termux_pkgs: &["dotnet-sdk-8.0"],
             alpine_pkgs: &[],
-            post_install: &[],
+            post_install: &[&["dotnet", "tool", "install", "-g", "csharp-ls"]],
             check_bin: "dotnet",
         }),
         "d" => Some(LangSpec {
@@ -309,6 +379,12 @@ fn get_spec(lang: &str) -> Option<LangSpec> {
             alpine_pkgs: &["clojure"],
             post_install: &[],
             check_bin: "clojure",
+        }),
+        "git" => Some(LangSpec {
+            termux_pkgs: &["git"],
+            alpine_pkgs: &["git"],
+            post_install: &[],
+            check_bin: "git",
         }),
         _ => None,
     }
@@ -388,12 +464,15 @@ pub async fn install_language_handler(
 
     // ---- Strategy 2: Termux pkg directly ----
     if is_android() && !spec.termux_pkgs.is_empty() {
+        clear_stale_apt_state();
         let prefix = termux_prefix();
         let pkg_bin = format!("{}/bin/pkg", prefix);
         let mut pkg_args: Vec<&str> = vec!["install", "-y"];
         pkg_args.extend_from_slice(spec.termux_pkgs);
 
-        match Command::new(&pkg_bin).args(&pkg_args).output() {
+        let mut cmd = Command::new(&pkg_bin);
+        cmd.args(&pkg_args);
+        match run_and_track_command(cmd) {
             Ok(out) => {
                 all_output.push_str(&String::from_utf8_lossy(&out.stdout));
                 all_output.push_str(&String::from_utf8_lossy(&out.stderr));
@@ -444,13 +523,14 @@ pub async fn install_language_handler(
                 all_output.push_str(&String::from_utf8_lossy(&o.stdout));
             }
         }
-        return Json(InstallLanguageResponse {
+        Json(InstallLanguageResponse {
             success: true,
             message: format!("{} install attempted on Linux desktop", lang),
             output: all_output,
-        });
+        })
     }
 
+    #[cfg(not(target_os = "linux"))]
     Json(InstallLanguageResponse {
         success: false,
         message: "Platform not supported for auto-install. Please install manually via Termux."
@@ -511,3 +591,163 @@ pub async fn check_language_handler(
         language: lang,
     })
 }
+
+pub async fn cancel_installation_handler() -> Json<InstallLanguageResponse> {
+    let pid_opt = {
+        let mut lock = active_install_pid().lock().unwrap();
+        lock.take()
+    };
+
+    if let Some(pid) = pid_opt {
+        #[cfg(unix)]
+        {
+            // Send SIGINT to the process group
+            let _ = Command::new("kill")
+                .args(["-INT", &format!("-{}", pid)])
+                .output();
+
+            // Wait slightly and force SIGKILL if still running
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let _ = Command::new("kill")
+                .args(["-KILL", &format!("-{}", pid)])
+                .output();
+        }
+    }
+
+    clear_stale_apt_state();
+
+    Json(InstallLanguageResponse {
+        success: false,
+        message: "Installation cancelled".to_string(),
+        output: "Cancelled by user".to_string(),
+    })
+}
+
+pub async fn delete_language_handler(
+    Json(payload): Json<InstallLanguageRequest>,
+) -> Json<InstallLanguageResponse> {
+    let lang = payload.language.to_lowercase();
+    let spec = match get_spec(&lang) {
+        Some(s) => s,
+        None => {
+            return Json(InstallLanguageResponse {
+                success: false,
+                message: format!("Language {} not supported", lang),
+                output: String::new(),
+            })
+        }
+    };
+
+    let mut all_output = String::new();
+
+    // ---- Strategy 1: Alpine PRoot ----
+    if is_android() && alpine_available() {
+        let mut apk_args: Vec<&str> = vec!["apk", "del"];
+        apk_args.extend_from_slice(spec.alpine_pkgs);
+
+        match proot_run(&apk_args) {
+            Ok(out) => {
+                all_output.push_str(&String::from_utf8_lossy(&out.stdout));
+                all_output.push_str(&String::from_utf8_lossy(&out.stderr));
+            }
+            Err(e) => {
+                all_output.push_str(&format!("Alpine uninstall err: {}\n", e));
+            }
+        }
+
+        // Alpine autoremove and cache clean
+        let _ = proot_run(&["apk", "autoremove", "--purge"]);
+        let _ = proot_run(&["apk", "cache", "clean"]);
+    }
+
+    // ---- Strategy 2: Termux pkg directly ----
+    if is_android() && !spec.termux_pkgs.is_empty() {
+        clear_stale_apt_state();
+        let prefix = termux_prefix();
+        let pkg_bin = format!("{}/bin/pkg", prefix);
+        let mut pkg_args: Vec<&str> = vec!["uninstall", "-y"];
+        pkg_args.extend_from_slice(spec.termux_pkgs);
+
+        let mut cmd = Command::new(&pkg_bin);
+        cmd.args(&pkg_args);
+        match run_and_track_command(cmd) {
+            Ok(out) => {
+                all_output.push_str(&String::from_utf8_lossy(&out.stdout));
+                all_output.push_str(&String::from_utf8_lossy(&out.stderr));
+            }
+            Err(e) => {
+                all_output.push_str(&format!("Termux uninstall err: {}\n", e));
+            }
+        }
+
+        // Clean up package cache and unused dependencies (which free up GBs of space)
+        let apt_bin = format!("{}/bin/apt-get", prefix);
+        let mut autoremove_cmd = Command::new(&apt_bin);
+        autoremove_cmd.args(["autoremove", "-y", "--purge"]);
+        let _ = run_and_track_command(autoremove_cmd);
+
+        let mut clean_cmd = Command::new(&apt_bin);
+        clean_cmd.arg("clean");
+        let _ = run_and_track_command(clean_cmd);
+    }
+
+    // ---- Strategy 3: Post-install files & package manager cache directory cleanup ----
+    if is_android() {
+        let home = std::env::var("HOME").unwrap_or_else(|_| "/data/data/com.termux/files/home".to_string());
+        match lang.as_str() {
+            "rust" => {
+                let _ = std::fs::remove_file(format!("{}/.cargo/bin/rust-analyzer", home));
+                let _ = std::fs::remove_dir_all(format!("{}/.cargo/registry", home));
+                let _ = std::fs::remove_dir_all(format!("{}/.cargo/git", home));
+                let _ = std::fs::remove_dir_all(format!("{}/.rustup", home));
+            }
+            "go" => {
+                let _ = std::fs::remove_dir_all(format!("{}/go", home));
+                let _ = std::fs::remove_dir_all(format!("{}/.cache/go-build", home));
+            }
+            "python" => {
+                let _ = std::fs::remove_dir_all(format!("{}/.python", home));
+                let _ = std::fs::remove_dir_all(format!("{}/.cache/pip", home));
+            }
+            "javascript" | "typescript" => {
+                let prefix = termux_prefix();
+                let npm_bin = format!("{}/bin/npm", prefix);
+                let _ = Command::new(&npm_bin)
+                    .args(["uninstall", "-g", "typescript-language-server", "typescript", "vscode-langservers-extracted", "@vue/language-server", "svelte-language-server", "@angular/language-server", "@tailwindcss/language-server"])
+                    .output();
+                let _ = Command::new(&npm_bin).args(["cache", "clean", "--force"]).output();
+                let _ = std::fs::remove_dir_all(format!("{}/.npm", home));
+            }
+            "kotlin" => {
+                let _ = std::fs::remove_dir_all(format!("{}/.kotlin-language-server", home));
+                let _ = std::fs::remove_dir_all(format!("{}/.m2", home));
+            }
+            "ruby" => {
+                let _ = std::fs::remove_dir_all(format!("{}/.gem", home));
+            }
+            "php" => {
+                let _ = std::fs::remove_dir_all(format!("{}/.config/composer", home));
+                let _ = std::fs::remove_dir_all(format!("{}/.cache/composer", home));
+            }
+            "dart" => {
+                let _ = std::fs::remove_dir_all(format!("{}/.pub-cache", home));
+            }
+            "csharp" => {
+                let _ = std::fs::remove_dir_all(format!("{}/.dotnet", home));
+            }
+            _ => {}
+        }
+    }
+
+    // ---- Non-Android strategy (macOS/Linux) ----
+    if !is_android() {
+        all_output.push_str("Development environment: mocked language deletion.\n");
+    }
+
+    Json(InstallLanguageResponse {
+        success: true,
+        message: format!("{} uninstalled successfully and cache cleared", lang),
+        output: all_output,
+    })
+}
+

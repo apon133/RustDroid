@@ -253,7 +253,7 @@ pub fn EditorCodeArea(
                 let active = active_tab.get();
                 let diags = diagnostics_list.get();
                 let active_diags: Vec<api::Diagnostic> = diags.into_iter()
-                    .filter(|d| d.file.is_none() || d.file.as_ref() == active.as_ref())
+                    .filter(|d| is_diagnostic_file_match(d.file.as_deref(), active.as_deref()))
                     .collect();
 
                 let close_hover_immediate = {

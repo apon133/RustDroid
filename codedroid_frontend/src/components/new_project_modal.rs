@@ -11,7 +11,6 @@ pub const LANGUAGES: &[(&str, &str)] = &[
     ("c", "C"),
     ("cpp", "C++"),
     ("csharp", "C#"),
-    ("java", "Java"),
     ("python", "Python"),
     ("kotlin", "Kotlin"),
     ("swift", "Swift"),

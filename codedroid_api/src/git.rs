@@ -72,6 +72,39 @@ fn run_git(dir: &str, args: &[&str]) -> Result<String, String> {
     }
 }
 
+fn run_git_with_stdin(dir: &str, args: &[&str], input: &str) -> Result<String, String> {
+    use std::io::Write;
+    let mut cmd = Command::new("git");
+    cmd.args(args)
+       .current_dir(dir)
+       .stdin(std::process::Stdio::piped())
+       .stdout(std::process::Stdio::piped())
+       .stderr(std::process::Stdio::piped());
+
+    match cmd.spawn() {
+        Ok(mut child) => {
+            if let Some(mut stdin) = child.stdin.take() {
+                if let Err(e) = stdin.write_all(input.as_bytes()) {
+                    return Err(format!("Failed to write to stdin: {}", e));
+                }
+            }
+            match child.wait_with_output() {
+                Ok(output) => {
+                    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+                    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+                    if output.status.success() {
+                        Ok(stdout)
+                    } else {
+                        Err(if stderr.is_empty() { stdout } else { stderr })
+                    }
+                }
+                Err(e) => Err(format!("Failed to wait for git command: {}", e)),
+            }
+        }
+        Err(e) => Err(format!("Failed to spawn git command: {}", e)),
+    }
+}
+
 pub async fn git_status(Json(payload): Json<GitRequest>) -> Json<GitStatusResponse> {
     let dir = resolve_project_dir(&payload.project_path);
 
@@ -306,11 +339,30 @@ pub async fn git_push(Json(payload): Json<GitRequest>) -> Json<GitCommandRespons
             output: out,
             error: None,
         }),
-        Err(e) => Json(GitCommandResponse {
-            success: false,
-            output: String::new(),
-            error: Some(e),
-        }),
+        Err(e) => {
+            if e.contains("no upstream branch") || e.contains("set-upstream") {
+                if let Ok(branch) = run_git(&dir, &["rev-parse", "--abbrev-ref", "HEAD"]) {
+                    let branch = branch.trim();
+                    match run_git(&dir, &["push", "-u", "origin", branch]) {
+                        Ok(out) => return Json(GitCommandResponse {
+                            success: true,
+                            output: out,
+                            error: None,
+                        }),
+                        Err(err) => return Json(GitCommandResponse {
+                            success: false,
+                            output: String::new(),
+                            error: Some(err),
+                        }),
+                    }
+                }
+            }
+            Json(GitCommandResponse {
+                success: false,
+                output: String::new(),
+                error: Some(e),
+            })
+        }
     }
 }
 
@@ -322,11 +374,30 @@ pub async fn git_pull(Json(payload): Json<GitRequest>) -> Json<GitCommandRespons
             output: out,
             error: None,
         }),
-        Err(e) => Json(GitCommandResponse {
-            success: false,
-            output: String::new(),
-            error: Some(e),
-        }),
+        Err(e) => {
+            if e.contains("no tracking information") || e.contains("specify which branch") {
+                if let Ok(branch) = run_git(&dir, &["rev-parse", "--abbrev-ref", "HEAD"]) {
+                    let branch = branch.trim();
+                    match run_git(&dir, &["pull", "origin", branch]) {
+                        Ok(out) => return Json(GitCommandResponse {
+                            success: true,
+                            output: out,
+                            error: None,
+                        }),
+                        Err(err) => return Json(GitCommandResponse {
+                            success: false,
+                            output: String::new(),
+                            error: Some(err),
+                        }),
+                    }
+                }
+            }
+            Json(GitCommandResponse {
+                success: false,
+                output: String::new(),
+                error: Some(e),
+            })
+        }
     }
 }
 
@@ -753,6 +824,23 @@ pub struct GitRemotesResponse {
     pub error: Option<String>,
 }
 
+#[derive(Deserialize)]
+pub struct GitConfigRequest {
+    pub project_path: String,
+    pub user_name: String,
+    pub user_email: String,
+    pub github_token: Option<String>,
+    pub global: bool,
+}
+
+#[derive(Serialize)]
+pub struct GitConfigResponse {
+    pub success: bool,
+    pub user_name: Option<String>,
+    pub user_email: Option<String>,
+    pub error: Option<String>,
+}
+
 pub async fn git_list_branches(Json(payload): Json<GitRequest>) -> Json<GitBranchesResponse> {
     let dir = resolve_project_dir(&payload.project_path);
 
@@ -993,8 +1081,95 @@ pub async fn git_set_remote_url(Json(payload): Json<GitRemoteRequest>) -> Json<G
     }
 }
 
+pub async fn git_get_config(Json(payload): Json<GitRequest>) -> Json<GitConfigResponse> {
+    let dir = resolve_project_dir(&payload.project_path);
+    let user_name = run_git(&dir, &["config", "user.name"])
+        .or_else(|_| run_git(&dir, &["config", "--global", "user.name"]))
+        .ok()
+        .map(|s| s.trim().to_string());
+    
+    let user_email = run_git(&dir, &["config", "user.email"])
+        .or_else(|_| run_git(&dir, &["config", "--global", "user.email"]))
+        .ok()
+        .map(|s| s.trim().to_string());
+
+    Json(GitConfigResponse {
+        success: true,
+        user_name,
+        user_email,
+        error: None,
+    })
+}
+
+pub async fn git_set_config(Json(payload): Json<GitConfigRequest>) -> Json<GitCommandResponse> {
+    let dir = resolve_project_dir(&payload.project_path);
+    let mut name_args = vec!["config"];
+    let mut email_args = vec!["config"];
+    if payload.global {
+        name_args.push("--global");
+        email_args.push("--global");
+    }
+    name_args.extend(&["user.name", &payload.user_name]);
+    email_args.extend(&["user.email", &payload.user_email]);
+
+    if let Err(e) = run_git(&dir, &name_args) {
+        return Json(GitCommandResponse {
+            success: false,
+            output: String::new(),
+            error: Some(format!("Failed to set user.name: {}", e)),
+        });
+    }
+
+    if let Err(e) = run_git(&dir, &email_args) {
+        return Json(GitCommandResponse {
+            success: false,
+            output: String::new(),
+            error: Some(format!("Failed to set user.email: {}", e)),
+        });
+    }
+
+    if let Some(token) = &payload.github_token {
+        let t = token.trim();
+        if !t.is_empty() {
+            let helper_args = if payload.global {
+                vec!["config", "--global", "credential.helper", "store"]
+            } else {
+                vec!["config", "credential.helper", "store"]
+            };
+            if let Err(e) = run_git(&dir, &helper_args) {
+                return Json(GitCommandResponse {
+                    success: false,
+                    output: String::new(),
+                    error: Some(format!("Failed to set credential helper: {}", e)),
+                });
+            }
+
+            let input = format!(
+                "protocol=https\nhost=github.com\nusername={}\npassword={}\n\n",
+                payload.user_name.trim(),
+                t
+            );
+            if let Err(e) = run_git_with_stdin(&dir, &["credential", "approve"], &input) {
+                return Json(GitCommandResponse {
+                    success: false,
+                    output: String::new(),
+                    error: Some(format!("Failed to save credentials: {}", e)),
+                });
+            }
+        }
+    }
+
+    Json(GitCommandResponse {
+        success: true,
+        output: "Git configuration updated successfully".to_string(),
+        error: None,
+    })
+}
+
 pub fn router() -> Router {
     Router::new()
+        .route("/config/get", post(git_get_config))
+        .route("/config/set", post(git_set_config))
         .route("/status", post(git_status))
         .route("/stage", post(git_stage))
         .route("/stage-all", post(git_stage_all))

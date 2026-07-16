@@ -135,6 +135,7 @@ pub fn GitPanel(
     show_snack: Callback<String>,
     sidebar_open: Signal<bool>,
     close_sidebar: Callback<()>,
+    reload_files: Callback<()>,
 ) -> impl IntoView {
     let commit_message = RwSignal::new(String::new());
     let is_loading = RwSignal::new(false);
@@ -211,13 +212,114 @@ pub fn GitPanel(
         }
     });
 
+    // Git identity setup state
+    let setup_expanded = RwSignal::new(false);
+    let git_user_name = RwSignal::new(String::new());
+    let git_user_email = RwSignal::new(String::new());
+    let git_github_token = RwSignal::new(String::new());
+    let git_config_global = RwSignal::new(true);
+
+    let refresh_git_config = Callback::new({
+        let ppath = project_path.clone();
+        let name_sig = git_user_name.clone();
+        let email_sig = git_user_email.clone();
+        let setup_exp = setup_expanded.clone();
+        move |_: ()| {
+            let ppath = ppath.clone();
+            let name_sig = name_sig.clone();
+            let email_sig = email_sig.clone();
+            let setup_exp = setup_exp.clone();
+            spawn_local(async move {
+                if let Ok(res) = api::git_get_config_api(&ppath).await {
+                    if res.success {
+                        let mut has_identity = true;
+                        if let Some(name) = res.user_name {
+                            let n = name.trim().to_string();
+                            if n.is_empty() {
+                                has_identity = false;
+                            }
+                            name_sig.set(n);
+                        } else {
+                            has_identity = false;
+                        }
+                        if let Some(email) = res.user_email {
+                            let e = email.trim().to_string();
+                            if e.is_empty() {
+                                has_identity = false;
+                            }
+                            email_sig.set(e);
+                        } else {
+                            has_identity = false;
+                        }
+                        if !has_identity {
+                            setup_exp.set(true);
+                        }
+                    } else {
+                        setup_exp.set(true);
+                    }
+                } else {
+                    setup_exp.set(true);
+                }
+            });
+        }
+    });
+
+    let save_git_config = Callback::new({
+        let ppath = project_path.clone();
+        let name_sig = git_user_name.clone();
+        let email_sig = git_user_email.clone();
+        let token_sig = git_github_token.clone();
+        let global_sig = git_config_global.clone();
+        let snack = show_snack.clone();
+        let is_loading = is_loading.clone();
+        let trigger_status = trigger_git_status.clone();
+        let refresh_cfg = refresh_git_config.clone();
+        move |_: ()| {
+            let ppath = ppath.clone();
+            let name = name_sig.get_untracked();
+            let email = email_sig.get_untracked();
+            let token = token_sig.get_untracked();
+            let global = global_sig.get_untracked();
+            let s = snack.clone();
+            let is_loading = is_loading.clone();
+            let trigger = trigger_status.clone();
+            let refresh_c = refresh_cfg.clone();
+
+            if name.trim().is_empty() || email.trim().is_empty() {
+                s.run("Name and Email are required.".to_string());
+                return;
+            }
+
+            is_loading.set(true);
+            let token_clone = token.clone();
+            spawn_local(async move {
+                match api::git_set_config_api(&ppath, &name, &email, &token_clone, global).await {
+                    Ok(res) => {
+                        if res.success {
+                            s.run("Git configuration updated.".to_string());
+                            token_sig.set(String::new()); // Clear token field for security
+                            trigger.run(());
+                            refresh_c.run(());
+                        } else {
+                            s.run(res.error.unwrap_or_else(|| "Failed to update configuration.".to_string()));
+                        }
+                    }
+                    Err(e) => s.run(format!("Error: {}", e)),
+                }
+                is_loading.set(false);
+            });
+        }
+    });
+
     // Reactive effect: Refresh commit log, branches and remotes whenever status updates
     Effect::new(move |_| {
         let _ = git_status.get();
         refresh_git_log.run(());
         refresh_branches.run(());
         refresh_remotes.run(());
+        refresh_git_config.run(());
     });
+
 
     // Group files into staged and unstaged/changes
     let staged_files = move || {
@@ -415,6 +517,7 @@ pub fn GitPanel(
         let is_loading = is_loading.clone();
         let commit_menu_open = commit_menu_open.clone();
         let header_menu_open = header_menu_open.clone();
+        let reload = reload_files.clone();
         Callback::new(move |workflow: GitWorkflow| {
             let needs_message = matches!(
                 workflow,
@@ -441,6 +544,7 @@ pub fn GitPanel(
                 unstaged_fn().into_iter().map(|f| f.path).collect();
             let staged_count = staged_fn().len();
             let clears_message = needs_message;
+            let reload = reload.clone();
 
             spawn_local(async move {
                 match run_git_workflow(
@@ -458,6 +562,7 @@ pub fn GitPanel(
                         }
                         s.run(success);
                         trigger.run(());
+                        reload.run(());
                     }
                     Err(e) => s.run(e),
                 }
@@ -471,11 +576,13 @@ pub fn GitPanel(
         let trigger = trigger_git_status.clone();
         let s = show_snack.clone();
         let is_loading = is_loading.clone();
+        let reload = reload_files.clone();
         move |branch_name: String| {
             let ppath = ppath.clone();
             let trigger = trigger.clone();
             let s = s.clone();
             let is_loading = is_loading.clone();
+            let reload = reload.clone();
             is_loading.set(true);
             spawn_local(async move {
                 match api::git_checkout_branch_api(&ppath, &branch_name).await {
@@ -483,6 +590,7 @@ pub fn GitPanel(
                         if res.success {
                             s.run(format!("Checked out {}", branch_name));
                             trigger.run(());
+                            reload.run(());
                         } else {
                             s.run(res.error.unwrap_or_else(|| "Failed to checkout branch".to_string()));
                         }
@@ -502,6 +610,7 @@ pub fn GitPanel(
         let branch_name_sig = new_branch_name.clone();
         let start_point_sig = new_branch_start.clone();
         let show_modal = show_create_branch_modal.clone();
+        let reload = reload_files.clone();
         move |_: ()| {
             let ppath = ppath.clone();
             let trigger = trigger.clone();
@@ -510,6 +619,7 @@ pub fn GitPanel(
             let branch_name = branch_name_sig.get_untracked();
             let start_point = start_point_sig.get_untracked();
             let show_modal = show_modal.clone();
+            let reload = reload.clone();
             if branch_name.trim().is_empty() {
                 s.run("Branch name is required".to_string());
                 return;
@@ -523,6 +633,7 @@ pub fn GitPanel(
                         if res.success {
                             s.run(format!("Branch {} created and checked out", branch_name));
                             trigger.run(());
+                            reload.run(());
                         } else {
                             s.run(res.error.unwrap_or_else(|| "Failed to create branch".to_string()));
                         }
@@ -541,6 +652,7 @@ pub fn GitPanel(
         let is_loading = is_loading.clone();
         let target_branch_sig = merge_target_branch.clone();
         let show_modal = show_merge_modal.clone();
+        let reload = reload_files.clone();
         move |_: ()| {
             let ppath = ppath.clone();
             let trigger = trigger.clone();
@@ -548,6 +660,7 @@ pub fn GitPanel(
             let is_loading = is_loading.clone();
             let branch_name = target_branch_sig.get_untracked();
             let show_modal = show_modal.clone();
+            let reload = reload.clone();
             if branch_name.trim().is_empty() {
                 s.run("Please select a branch to merge".to_string());
                 return;
@@ -560,6 +673,7 @@ pub fn GitPanel(
                         if res.success {
                             s.run(format!("Merged {} successfully", branch_name));
                             trigger.run(());
+                            reload.run(());
                         } else {
                             s.run(res.error.unwrap_or_else(|| "Merge conflict or failed".to_string()));
                         }
@@ -785,8 +899,142 @@ pub fn GitPanel(
             // Repository List / Changed Files
             <div style="flex:1; overflow-y:auto; display:flex; flex-direction:column;">
                 
+                // --- GITHUB SETUP SECTION ---
+                <button 
+                    class="git-section-header-btn" 
+                    on:click=move |_| setup_expanded.set(!setup_expanded.get())
+                >
+                    <div class="git-section-header-left">
+                        <span class=move || if setup_expanded.get() { "git-section-chevron" } else { "git-section-chevron collapsed" }>
+                            <LucideIcon name="chevron-down" size="12" />
+                        </span>
+                        <span>"GitHub Setup & Config"</span>
+                    </div>
+                    {move || {
+                        let name = git_user_name.get();
+                        let email = git_user_email.get();
+                        let is_configured = !name.trim().is_empty() && !email.trim().is_empty();
+                        view! {
+                            <div style="display:flex; align-items:center; gap:8px;">
+                                {if is_configured {
+                                    view! {
+                                        <span 
+                                            style="font-size: 9px; padding: 1px 6px; background: rgba(74, 222, 128, 0.15); color: #4ade80; border-radius: 3px; font-weight: 600;"
+                                        >
+                                            "Configured"
+                                        </span>
+                                    }.into_any()
+                                } else {
+                                    view! {
+                                        <span 
+                                            style="font-size: 9px; padding: 1px 6px; background: rgba(248, 113, 113, 0.15); color: #f87171; border-radius: 3px; font-weight: 600;"
+                                        >
+                                            "Not Set"
+                                        </span>
+                                    }.into_any()
+                                }}
+                            </div>
+                        }
+                    }}
+                </button>
+
+                {move || setup_expanded.get().then(|| {
+                    let name_sig = git_user_name.clone();
+                    let email_sig = git_user_email.clone();
+                    let global_sig = git_config_global.clone();
+                    let save_fn = save_git_config.clone();
+                    view! {
+                        <div class="git-setup-box">
+                            <div class="git-setup-title">"Git User Identity"</div>
+                            
+                            <div class="git-setup-row">
+                                <label class="git-setup-label">"Name"</label>
+                                <input 
+                                    type="text" 
+                                    class="git-setup-input" 
+                                    placeholder="Your GitHub name / Username"
+                                    prop:value=move || git_user_name.get()
+                                    on:input=move |e| name_sig.set(event_target_value(&e))
+                                />
+                            </div>
+
+                            <div class="git-setup-row">
+                                <label class="git-setup-label">"Email"</label>
+                                <input 
+                                    type="email" 
+                                    class="git-setup-input" 
+                                    placeholder="Your GitHub email"
+                                    prop:value=move || git_user_email.get()
+                                    on:input=move |e| email_sig.set(event_target_value(&e))
+                                />
+                            </div>
+
+                            <div class="git-setup-row">
+                                <label class="git-setup-label">"GitHub Token (PAT)"</label>
+                                <input 
+                                    type="password" 
+                                    class="git-setup-input" 
+                                    placeholder="Paste ghp_... Personal Access Token"
+                                    prop:value=move || git_github_token.get()
+                                    on:input={
+                                        let token_sig = git_github_token.clone();
+                                        move |e| token_sig.set(event_target_value(&e))
+                                    }
+                                />
+                            </div>
+
+                            <div class="git-setup-checkbox-row" on:click=move |_| global_sig.set(!global_sig.get())>
+                                <input 
+                                    type="checkbox" 
+                                    prop:checked=move || global_sig.get()
+                                    on:change=move |e| e.prevent_default()
+                                />
+                                <span>"Set globally (--global)"</span>
+                            </div>
+
+                            <button 
+                                class="git-setup-btn" 
+                                on:click=move |_| save_fn.run(())
+                                disabled=move || is_loading.get()
+                            >
+                                <LucideIcon name="save" size="14" />
+                                "Save Config"
+                            </button>
+
+                            <div class="git-setup-links" style="margin-top: 8px; border-top: 1px solid rgba(255,255,255,0.05); padding-top: 8px;">
+                                <div class="git-setup-label">"Helpful Documentation"</div>
+                                <a 
+                                    class="git-setup-link" 
+                                    href="https://docs.github.com/en/get-started/getting-started-with-git/setting-your-username-in-git" 
+                                    target="_blank"
+                                >
+                                    <LucideIcon name="external-link" size="10" />
+                                    "Setting Git Username"
+                                </a>
+                                <a 
+                                    class="git-setup-link" 
+                                    href="https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens" 
+                                    target="_blank"
+                                >
+                                    <LucideIcon name="key" size="10" />
+                                    "Managing Personal Access Tokens (PAT)"
+                                </a>
+                                <a 
+                                    class="git-setup-link" 
+                                    href="https://docs.github.com/en/authentication/connecting-to-github-with-ssh/generating-a-new-ssh-key-and-adding-it-to-the-ssh-agent" 
+                                    target="_blank"
+                                >
+                                    <LucideIcon name="key" size="10" />
+                                    "Generating SSH Keys"
+                                </a>
+                            </div>
+                        </div>
+                    }
+                })}
+
                 // 1. --- CHANGES SECTION (Commit input area) ---
                 <button class="git-section-header-btn" on:click=move |_| input_expanded.set(!input_expanded.get())>
+
                     <div class="git-section-header-left">
                         <span class=move || if input_expanded.get() { "git-section-chevron" } else { "git-section-chevron collapsed" }>
                             <LucideIcon name="chevron-down" size="12" />

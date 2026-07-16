@@ -10,7 +10,7 @@ NC='\033[0m' # No Color
 # Directories
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 API_DIR="$SCRIPT_DIR/codedroid_api"
-FLUTTER_ASSETS_DIR="$SCRIPT_DIR/apps/flutter_android/assets/linux"
+BIN_DEPLOY_DIR="$SCRIPT_DIR/bin"
 
 echo -e "${BLUE}==================================================${NC}"
 echo -e "${GREEN}🚀 CodeDroid Android/Linux Cross-Compilation Tool${NC}"
@@ -46,13 +46,12 @@ else
     echo "⚠️ Warning: x86_64-linux-musl-strip not found, skipping strip."
 fi
 
-# 4. Copy to Flutter Assets
-echo -e "\n${BLUE}[4/4] Deploying binaries to Flutter assets...${NC}"
-mkdir -p "$FLUTTER_ASSETS_DIR/aarch64"
-mkdir -p "$FLUTTER_ASSETS_DIR/x86_64"
+# 4. Copy to Deploy Directory
+echo -e "\n${BLUE}[4/4] Deploying binaries to bin/ directory...${NC}"
+mkdir -p "$BIN_DEPLOY_DIR"
 
-cp "$AARCH64_BIN" "$FLUTTER_ASSETS_DIR/aarch64/codedroid_api"
-cp "$X86_64_BIN" "$FLUTTER_ASSETS_DIR/x86_64/codedroid_api"
+cp "$AARCH64_BIN" "$BIN_DEPLOY_DIR/codedroid-api-aarch64"
+cp "$X86_64_BIN" "$BIN_DEPLOY_DIR/codedroid-api-x86_64"
 
-echo -e "\n${GREEN}✅ Success! Android/Linux binaries compiled, stripped, and deployed to Flutter assets.${NC}"
+echo -e "\n${GREEN}✅ Success! Android/Linux binaries compiled, stripped, and deployed to bin/ directory.${NC}"
 echo -e "${BLUE}==================================================${NC}"

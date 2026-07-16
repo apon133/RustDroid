@@ -52,6 +52,27 @@ pub fn get_servers() -> Arc<Mutex<HashMap<String, LspClient>>> {
         .clone()
 }
 
+/// Languages whose LSP must build/index the whole project before it can answer.
+/// sourcekit-lsp (Swift) and kotlin-language-server are very slow on Android:
+/// the first completion/diagnostics pass after a project opens blocks on a full
+/// build, which takes far longer than the default ~5s timeout.
+pub fn is_slow_indexing_lang(lang: &str) -> bool {
+    matches!(lang.to_lowercase().as_str(), "swift" | "kotlin" | "csharp")
+}
+
+/// Languages whose LSP server uses LSP 3.17 pull-based diagnostics
+/// (`textDocument/diagnostic` request) instead of push `publishDiagnostics`.
+pub fn uses_pull_diagnostics(lang: &str) -> bool {
+    matches!(lang.to_lowercase().as_str(), "csharp")
+}
+
+/// How long (ms) to wait for the *first* response from a slow, build-based LSP.
+/// The LSP process is reused across requests, so only the first completion or
+/// diagnostics pass after a project opens hits this wall; later ones are fast.
+pub fn slow_lsp_wait_millis() -> u64 {
+    30000
+}
+
 pub struct LspClient {
     req_id: usize,
     stdin: Arc<Mutex<std::process::ChildStdin>>,
@@ -63,10 +84,33 @@ pub struct LspClient {
 }
 
 impl LspClient {
-    pub fn new(cmd: &str, args: &[&str], root_uri: Option<&str>) -> std::io::Result<Self> {
-        let mut child_cmd = Command::new(cmd);
+    pub fn new<A: AsRef<str> + std::fmt::Debug>(cmd: &str, args: &[A], root_uri: Option<&str>) -> std::io::Result<Self> {
+        let is_node_lsp = cmd.ends_with("typescript-language-server")
+            || cmd.ends_with("vscode-html-language-server")
+            || cmd.ends_with("vscode-css-language-server")
+            || cmd.ends_with("vue-language-server")
+            || cmd.ends_with("svelteserver")
+            || cmd.ends_with("ngserver");
+        // ponytail: kotlin-language-server is a JVM binary, not a Node script.
+        // Running it via `node` causes instant broken pipe.
+
+        let mut child_cmd = if is_node_lsp {
+            let prefix = std::env::var("PREFIX").unwrap_or_else(|_| "/data/data/com.termux/files/usr".to_string());
+            let node_path = format!("{}/bin/node", prefix);
+            let exe = if std::path::Path::new(&node_path).exists() {
+                node_path
+            } else {
+                "node".to_string()
+            };
+            let mut c = Command::new(exe);
+            c.arg(cmd);
+            c
+        } else {
+            Command::new(cmd)
+        };
+
         child_cmd
-            .args(args)
+            .args(args.iter().map(|a| a.as_ref()))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -106,14 +150,66 @@ impl LspClient {
         child_cmd.env("TMP", &tmp_dir);
         child_cmd.env("TEMP", &tmp_dir);
         child_cmd.env("PATH", &current_path);
-        child_cmd.env("NODE_OPTIONS", "--require /usr/local/lib/node_network_bypass.js");
-        child_cmd.env("_JAVA_OPTIONS", "-Djava.net.preferIPv4Stack=true -Djava.net.preferIPv6Addresses=false");
-        child_cmd.env("JAVA_TOOL_OPTIONS", "-Djava.net.preferIPv4Stack=true -Djava.net.preferIPv6Addresses=false");
+        // Only inject the Node network-bypass shim if it actually exists on
+        // this device. Otherwise Node refuses to start and every Node-based
+        // LSP (typescript-language-server, vscode-*-language-server, etc.)
+        // dies silently, killing completions + diagnostics.
+        let bypass = "/usr/local/lib/node_network_bypass.js";
+        if std::path::Path::new(bypass).exists() {
+            child_cmd.env("NODE_OPTIONS", format!("--require {}", bypass));
+        }
+
+        if cmd == "sourcekit-lsp" || cmd.ends_with("/sourcekit-lsp") {
+            let config_dir = format!("{}/.sourcekit-lsp", current_home);
+            let _ = std::fs::create_dir_all(&config_dir);
+            let config_file = format!("{}/config.json", config_dir);
+            // sourcekit-lsp derives its error *diagnostics* from the package
+            // build/index. Disabling background indexing/preparation means it
+            // never produces diagnostics, so the error panel stays empty. Keep
+            // both enabled so diagnostics appear (one build, then incremental).
+            let config_content = r#"{
+  "backgroundIndexing": true,
+  "backgroundPreparationMode": "enabled"
+}"#;
+            let _ = std::fs::write(&config_file, config_content);
+        }
 
         if cmd == "gopls" || cmd.ends_with("/gopls") {
             child_cmd.env("GOPATH", "/root/go");
             child_cmd.env("GOCACHE", format!("{}/go-cache", tmp_dir));
             child_cmd.env("GOTMPDIR", &tmp_dir);
+        }
+
+        // Pass Termux/Android environment variables to all LSP processes so script-based
+        // LSPs (like typescript-language-server, pylsp, solargraph) can resolve shebangs,
+        // stdlib/modules, and dynamic libraries correctly.
+        for var in [
+            "PREFIX",
+            "TERMUX_PREFIX",
+            "PYTHONPATH",
+            "PYTHONUSERBASE",
+            "LD_LIBRARY_PATH",
+            "LD_PRELOAD",
+            "LANG",
+            "LC_ALL",
+            "NODE_PATH",
+            "NPM_CONFIG_PREFIX",
+            "JAVA_HOME",
+            "JAVA_TOOL_OPTIONS",
+            "_JAVA_OPTIONS",
+            "RUBYLIB",
+            "GEM_HOME",
+            "GEM_PATH",
+            "GEM_SPEC_CACHE",
+            "DOTNET_ROOT",
+            "MSBuildSDKsPath",
+            "SSL_CERT_FILE",
+            "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT",
+            "DOTNET_NOLOGO",
+        ] {
+            if let Ok(val) = std::env::var(var) {
+                child_cmd.env(var, &val);
+            }
         }
 
         let msg = format!("🚀 [LSP Spawn] Spawning server command: '{}' with args: {:?}", cmd, args);
@@ -177,10 +273,38 @@ impl LspClient {
                     if reader.read_exact(&mut body).is_ok() {
                         if let Ok(val) = serde_json::from_slice::<Value>(&body) {
                             println!("   [LSP Recv] {}", val);
-                            if let Some(id) = val.get("id").and_then(|id| id.as_u64()) {
+                            let has_id = val.get("id").map(|id| !id.is_null()).unwrap_or(false);
+                            let method = val.get("method").and_then(|m| m.as_str());
+                            if has_id && method.is_some() {
+                                // Server -> client request. LSP requires a reply,
+                                // otherwise dynamic registration (e.g. sourcekit-lsp
+                                // registering textDocument/completion) never completes
+                                // and completions/diagnostics silently stall.
+                                let id = val.get("id").cloned().unwrap_or(Value::Null);
+                                let result = if method == Some("workspace/configuration") {
+                                    let n = val["params"]["items"]
+                                        .as_array()
+                                        .map(|a| a.len())
+                                        .unwrap_or(1);
+                                    Value::Array(vec![Value::Null; n])
+                                } else {
+                                    Value::Null
+                                };
+                                let response = json!({
+                                    "jsonrpc": "2.0",
+                                    "id": id,
+                                    "result": result
+                                });
+                                let body = response.to_string();
+                                let msg =
+                                    format!("Content-Length: {}\r\n\r\n{}", body.len(), body);
+                                if let Ok(mut stdin_lock) = stdin_clone.lock() {
+                                    let _ = stdin_lock.write_all(msg.as_bytes());
+                                    let _ = stdin_lock.flush();
+                                }
+                            } else if let Some(id) = val.get("id").and_then(|id| id.as_u64()) {
                                 responses_clone.lock().unwrap().insert(id as usize, val);
-                            } else if let Some(method) = val.get("method").and_then(|m| m.as_str())
-                            {
+                            } else if let Some(method) = method {
                                 if method == "textDocument/publishDiagnostics" {
                                     if let Some(params) = val.get("params") {
                                         if let (Some(uri), Some(diags)) = (
@@ -274,6 +398,13 @@ impl LspClient {
                 "initializationOptions": init_options,
                 "capabilities": {
                     "textDocument": {
+                        "publishDiagnostics": {
+                            "relatedInformation": true,
+                            "tagSupport": {
+                                "valueSet": [1, 2]
+                            },
+                            "versionSupport": true
+                        },
                         "synchronization": {
                             "dynamicRegistration": true,
                             "willSave": true,
@@ -308,8 +439,10 @@ impl LspClient {
         let init_id = client.req_id;
         client.req_id += 1;
 
-        // Wait longer for initialization (up to 10s)
-        if let Some(resp) = client.wait_for_response_with_timeout(init_id, 100) {
+        // JVM/Roslyn-based LSPs need 15-30s to start on Android.
+        // Node/other LSPs are fast; 10s is a safe upper bound for them.
+        let init_timeout_iters = if cmd.contains("kotlin") || cmd.contains("csharp") || cmd.contains("sourcekit") { 3000 } else { 1000 };
+        if let Some(resp) = client.wait_for_response_with_timeout(init_id, init_timeout_iters) {
             println!(
                 "✅ LSP server initialized: {:?}",
                 resp.get("result").and_then(|r| r.get("serverInfo"))
@@ -404,7 +537,12 @@ impl LspClient {
         println!("   Filtering suggestions with prefix: '{}'", prefix);
 
         let mut suggestions = Vec::new();
-        if let Some(resp) = self.wait_for_response(req_id) {
+        let wait_iters = if is_slow_indexing_lang(lang) {
+            (slow_lsp_wait_millis() / 10) as usize
+        } else {
+            500 // default 5s
+        };
+        if let Some(resp) = self.wait_for_response_with_timeout(req_id, wait_iters) {
             let items = resp["result"]["items"]
                 .as_array()
                 .or_else(|| resp["result"].as_array());
@@ -737,6 +875,44 @@ impl LspClient {
         });
         self.send_notification(&did_save)?;
         Ok(())
+    }
+
+    #[allow(dead_code)]
+    /// Send a pull-based `textDocument/diagnostic` request (LSP 3.17).
+    /// Used by servers like csharp-ls that advertise `diagnosticProvider`
+    /// instead of push-model `publishDiagnostics`.
+    /// Blocks up to `timeout_ms` milliseconds waiting for the response.
+    pub fn request_pull_diagnostics(&mut self, file_uri: &str, timeout_ms: u64) {
+        let req_id = self.req_id;
+        self.req_id += 1;
+        let req = json!({
+            "id": req_id,
+            "jsonrpc": "2.0",
+            "method": "textDocument/diagnostic",
+            "params": {
+                "textDocument": { "uri": file_uri }
+            }
+        });
+        if self.send_request(&req).is_err() {
+            return;
+        }
+        let iterations = (timeout_ms / 10).max(1) as usize;
+        if let Some(resp) = self.wait_for_response_with_timeout(req_id, iterations) {
+            // Response shape: { result: { kind: "full"|"unchanged", items: [...] } }
+            if let Some(items) = resp
+                .get("result")
+                .and_then(|r| r.get("items"))
+                .and_then(|i| i.as_array())
+            {
+                if let Ok(parsed) = serde_json::from_value::<Vec<Diagnostic>>(json!(items)) {
+                    let mut diags = self.diagnostics.lock().unwrap();
+                    diags.insert(file_uri.to_string(), parsed);
+                    let mut ver = self.diagnostics_version.lock().unwrap();
+                    let entry = ver.entry(file_uri.to_string()).or_insert(0);
+                    *entry += 1;
+                }
+            }
+        }
     }
 
     #[allow(dead_code)]

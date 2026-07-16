@@ -21,7 +21,7 @@ pub fn make_check_error_at_cursor(
         let diag_opt = diags
             .iter()
             .find(|d| {
-                let file_matches = d.file.is_none() || d.file == current_tab;
+                let file_matches = crate::pages::editor::utils::is_diagnostic_file_match(d.file.as_deref(), current_tab.as_deref());
                 if !file_matches {
                     return false;
                 }
@@ -44,7 +44,7 @@ pub fn make_check_error_at_cursor(
                 diags
                     .iter()
                     .find(|d| {
-                        let file_matches = d.file.is_none() || d.file == current_tab;
+                        let file_matches = crate::pages::editor::utils::is_diagnostic_file_match(d.file.as_deref(), current_tab.as_deref());
                         file_matches && line >= d.range.start.line && line <= d.range.end.line
                     })
                     .cloned()

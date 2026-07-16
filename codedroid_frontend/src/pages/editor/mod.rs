@@ -534,6 +534,69 @@ pub fn EditorPage() -> impl IntoView {
         }
     });
 
+    let reload_project_files = Callback::new({
+        let pid = pid.clone();
+        let ppath = ppath_val.clone();
+        let left_open_file = left_open_file.clone();
+        let right_open_file = right_open_file.clone();
+        let left_active_tab = left_active_tab.clone();
+        let right_active_tab = right_active_tab.clone();
+        let left_dirty = left_dirty.clone();
+        let right_dirty = right_dirty.clone();
+        let left_open_tabs = left_open_tabs.clone();
+        let right_open_tabs = right_open_tabs.clone();
+        let file_tree_data = file_tree_data.clone();
+        move |_: ()| {
+            let pid = pid.clone();
+            let ppath = ppath.clone();
+            let left_open_file = left_open_file.clone();
+            let right_open_file = right_open_file.clone();
+            let left_active_tab = left_active_tab.clone();
+            let right_active_tab = right_active_tab.clone();
+            let left_dirty = left_dirty.clone();
+            let right_dirty = right_dirty.clone();
+            let left_open_tabs = left_open_tabs.clone();
+            let right_open_tabs = right_open_tabs.clone();
+            let file_tree_data = file_tree_data.clone();
+
+            spawn_local(async move {
+                crate::pages::editor::operations::sync_from_disk_async(&pid, &ppath, file_tree_data).await;
+                let left_tabs = left_open_tabs.get_untracked();
+                let right_tabs = right_open_tabs.get_untracked();
+                let left_active = left_active_tab.get_untracked();
+                let right_active = right_active_tab.get_untracked();
+
+                for tab in &left_tabs {
+                    if Some(tab.clone()) != left_active {
+                        let key = store::file_key(&pid, tab);
+                        store::save_file(&key, store::UNLOADED_PLACEHOLDER);
+                    }
+                }
+                for tab in &right_tabs {
+                    if Some(tab.clone()) != right_active {
+                        let key = store::file_key(&pid, tab);
+                        store::save_file(&key, store::UNLOADED_PLACEHOLDER);
+                    }
+                }
+
+                if let Some(active) = left_active {
+                    if !left_dirty.get_untracked() {
+                        let key = store::file_key(&pid, &active);
+                        store::save_file(&key, store::UNLOADED_PLACEHOLDER);
+                        left_open_file.run(active);
+                    }
+                }
+                if let Some(active) = right_active {
+                    if !right_dirty.get_untracked() {
+                        let key = store::file_key(&pid, &active);
+                        store::save_file(&key, store::UNLOADED_PLACEHOLDER);
+                        right_open_file.run(active);
+                    }
+                }
+            });
+        }
+    });
+
     let accept_change_cb = {
         let ppath = ppath_val.clone();
         let pid = pid.clone();
@@ -832,9 +895,6 @@ pub fn EditorPage() -> impl IntoView {
                     "go" if n == "main.go" => best_match = Some(e.name.clone()),
                     "dart" if n == "main.dart" => best_match = Some(e.name.clone()),
                     "python" if n == "main.py" => best_match = Some(e.name.clone()),
-                    "java" if n == "main.java" || n == "src/main.java" => {
-                        best_match = Some(e.name.clone())
-                    }
                     "c" if n == "main.c" => best_match = Some(e.name.clone()),
                     "cpp" if n == "main.cpp" => best_match = Some(e.name.clone()),
                     "javascript" | "typescript"
@@ -843,6 +903,9 @@ pub fn EditorPage() -> impl IntoView {
                             || n == "index.js"
                             || n == "index.ts" =>
                     {
+                        best_match = Some(e.name.clone())
+                    }
+                    "swift" if n.starts_with("sources/") && n.ends_with(".swift") => {
                         best_match = Some(e.name.clone())
                     }
                     _ => {}
@@ -869,7 +932,6 @@ pub fn EditorPage() -> impl IntoView {
                     "index.js",
                     "index.ts",
                     "index.html",
-                    "Main.java",
                     "main.c",
                     "main.cpp",
                     "Program.cs",
@@ -1019,12 +1081,12 @@ pub fn EditorPage() -> impl IntoView {
                         let active = chat_open.get();
                         if active { "btn-titlebar-action active" } else { "btn-titlebar-action" }
                     }
-                        title="AI Assistant (Antigravity)"
+                        title="AI Assistant (CodeDroid)"
                         on:click=move |_| {
                             chat_open.update(|v| *v = !*v);
                         }>
                         <LucideIcon name="sparkles" size="14" />
-                        <span class="btn-text">"Antigravity"</span>
+                        <span class="btn-text">"CodeDroid"</span>
                     </button>
                     
                 </div>
@@ -1202,6 +1264,7 @@ pub fn EditorPage() -> impl IntoView {
                                     show_snack=show_snack
                                     sidebar_open=sidebar_open.into()
                                     close_sidebar=close_sidebar
+                                    reload_files=reload_project_files
                                 />
                             }.into_any()
                         }

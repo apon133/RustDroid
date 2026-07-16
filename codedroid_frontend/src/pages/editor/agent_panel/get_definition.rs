@@ -41,8 +41,6 @@ fn detect_language(path: &str) -> &'static str {
         "c"
     } else if lower_path.ends_with(".cpp") || lower_path.ends_with(".cc") || lower_path.ends_with(".cxx") || lower_path.ends_with(".h") || lower_path.ends_with(".hpp") {
         "cpp"
-    } else if lower_path.ends_with(".java") {
-        "java"
     } else if lower_path.ends_with(".dart") {
         "dart"
     } else if lower_path.ends_with(".rb") {

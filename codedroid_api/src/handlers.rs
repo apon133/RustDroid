@@ -39,7 +39,7 @@ fn get_dependency_file_info(dir: &str, lang: &str) -> Option<(String, String)> {
             }
         }
         "javascript" | "typescript" => "package.json".to_string(),
-        "java" | "kotlin" => "pom.xml".to_string(),
+        "kotlin" => "pom.xml".to_string(),
         "csharp" => {
             if let Ok(entries) = fs::read_dir(dir) {
                 entries
@@ -140,7 +140,7 @@ pub async fn add_package(Json(payload): Json<PackageRequest>) -> Json<PackageRes
                 let _ = fs::write(path, pkg_content);
             }
         }
-        "java" | "kotlin" => {
+        "kotlin" => {
             let path = format!("{}/pom.xml", dir);
             if !fs::metadata(&path).is_ok() {
                 let default_pom = r#"<project xmlns="http://maven.apache.org/POM/4.0.0"
@@ -192,13 +192,22 @@ pub async fn add_package(Json(payload): Json<PackageRequest>) -> Json<PackageRes
                 "--break-system-packages".to_string(),
             ],
         ),
-        "java" | "kotlin" => (
-            "mvn".to_string(),
-            vec![
-                "dependency:get".to_string(),
-                format!("-Dartifact={}", payload.package),
-            ],
-        ),
+        "kotlin" => {
+            let mvn_cmd = if Path::new(&format!("{}/mvnw", dir)).is_file() {
+                "./mvnw".to_string()
+            } else if Path::new(&format!("{}/mvnw.cmd", dir)).is_file() {
+                "mvnw.cmd".to_string()
+            } else {
+                "mvn".to_string()
+            };
+            (
+                mvn_cmd,
+                vec![
+                    "dependency:get".to_string(),
+                    format!("-Dartifact={}", payload.package),
+                ],
+            )
+        }
         "swift" => (
             "swift".to_string(),
             vec![
@@ -337,7 +346,7 @@ pub async fn add_package(Json(payload): Json<PackageRequest>) -> Json<PackageRes
                     let _ = fs::write(&gem_path, &content);
                 }
             }
-        } else if lang == "java" || lang == "kotlin" {
+        } else if lang == "kotlin" {
             let pom_path = format!("{}/pom.xml", dir);
             if let Ok(content) = fs::read_to_string(&pom_path) {
                 let parts: Vec<&str> = payload.package.split(':').collect();
@@ -454,11 +463,11 @@ pub async fn get_completions(Json(payload): Json<CompletionRequest>) -> Json<Com
             "go" => format!("file://{}/main.go", project_dir),
             "c" => format!("file://{}/main.c", project_dir),
             "cpp" => format!("file://{}/main.cpp", project_dir),
-            "java" => format!("file://{}/main.java", project_dir),
             "dart" => format!("file://{}/lib/main.dart", project_dir),
             "ruby" => format!("file://{}/main.rb", project_dir),
             "kotlin" => format!("file://{}/main.kt", project_dir),
             "swift" => format!("file://{}/main.swift", project_dir),
+            "csharp" => format!("file://{}/Program.cs", project_dir),
             "html" => format!("file://{}/index.html", project_dir),
             "css" => format!("file://{}/style.css", project_dir),
             "vue" => format!("file://{}/Component.vue", project_dir),
@@ -468,7 +477,6 @@ pub async fn get_completions(Json(payload): Json<CompletionRequest>) -> Json<Com
         }
     };
 
-    let jdtls_data = format!("{}/.jdtls_data", project_dir);
     let lsp_cmd = match lang.as_str() {
         "rust" => Some(("rust-analyzer", vec![])),
         "python" => Some(("pylsp", vec![])),
@@ -480,8 +488,8 @@ pub async fn get_completions(Json(payload): Json<CompletionRequest>) -> Json<Com
         "dart" => Some(("dart", vec!["language-server"])),
         "ruby" => Some(("solargraph", vec!["stdio"])),
         "kotlin" => Some(("kotlin-language-server", vec![])),
-        "java" => Some(("jdtls", vec!["-data", &jdtls_data])),
         "swift" => Some(("sourcekit-lsp", vec![])),
+        "csharp" => Some(("csharp-ls", vec![])),
         "html" => Some(("vscode-html-language-server", vec!["--stdio"])),
         "css" => Some(("vscode-css-language-server", vec!["--stdio"])),
         "vue" => Some(("vue-language-server", vec!["--stdio"])),
@@ -496,14 +504,24 @@ pub async fn get_completions(Json(payload): Json<CompletionRequest>) -> Json<Com
         let servers_arc = lsp::get_servers();
         let mut servers = servers_arc.lock().unwrap();
         if !servers.contains_key(&lang) {
+            // Self-heal: install the LSP server if its binary is missing, so
+            // language features work even when setup was skipped/failed.
+            let _ = crate::utils::ensure_lsp_installed(&lang);
             let root_uri = format!("file://{}", project_dir);
-            let final_cmd = crate::utils::resolve_lsp_executable(&lang, cmd);
+            // Python LSP (`pylsp`) may not be on PATH as a script; fall back to
+            // `python3 -m pylsp` so it resolves through the interpreter.
+            let (final_cmd, final_args): (String, Vec<String>) = if cmd == "pylsp" {
+                let (c, a) = crate::utils::resolve_pylsp();
+                (c, a)
+            } else {
+                (crate::utils::resolve_lsp_executable(&lang, cmd), args.iter().map(|s| s.to_string()).collect())
+            };
 
             println!(
-                "🚀 Starting LSP server for {}: {} (root: {})",
-                lang, final_cmd, root_uri
+                "🚀 Starting LSP server for {}: {} {:?} (root: {})",
+                lang, final_cmd, final_args, root_uri
             );
-            match lsp::LspClient::new(&final_cmd, &args, Some(&root_uri)) {
+            match lsp::LspClient::new(&final_cmd, &final_args, Some(&root_uri)) {
                 Ok(client) => {
                     servers.insert(lang.clone(), client);
                 }
@@ -756,7 +774,6 @@ pub async fn format_code(Json(payload): Json<FormatRequest>) -> Json<FormatRespo
         "dart" => "dart",
         "c" => "c",
         "cpp" | "c++" => "cpp",
-        "java" => "java",
         "kotlin" => "kt",
         "swift" => "swift",
         "ruby" => "rb",
@@ -806,7 +823,7 @@ pub async fn format_code(Json(payload): Json<FormatRequest>) -> Json<FormatRespo
         "go" => ("gofmt", vec!["-w".to_string(), temp_filepath.clone()]),
         "python" => ("black", vec![temp_filepath.clone()]),
         "dart" => ("dart", vec!["format".to_string(), temp_filepath.clone()]),
-        "c" | "cpp" | "c++" | "java" => (
+        "c" | "cpp" | "c++" => (
             "clang-format",
             vec!["-i".to_string(), temp_filepath.clone()],
         ),
@@ -879,11 +896,11 @@ pub async fn get_symbols(Json(payload): Json<SymbolsRequest>) -> Json<SymbolsRes
             "go" => format!("file://{}/main.go", project_dir),
             "c" => format!("file://{}/main.c", project_dir),
             "cpp" => format!("file://{}/main.cpp", project_dir),
-            "java" => format!("file://{}/main.java", project_dir),
             "dart" => format!("file://{}/lib/main.dart", project_dir),
             "ruby" => format!("file://{}/main.rb", project_dir),
             "kotlin" => format!("file://{}/main.kt", project_dir),
             "swift" => format!("file://{}/main.swift", project_dir),
+            "csharp" => format!("file://{}/Program.cs", project_dir),
             "html" => format!("file://{}/index.html", project_dir),
             "css" => format!("file://{}/style.css", project_dir),
             "vue" => format!("file://{}/Component.vue", project_dir),
@@ -893,7 +910,6 @@ pub async fn get_symbols(Json(payload): Json<SymbolsRequest>) -> Json<SymbolsRes
         }
     };
 
-    let jdtls_data = format!("{}/.jdtls_data", project_dir);
     let lsp_cmd = match lang.as_str() {
         "rust" => Some(("rust-analyzer", vec![])),
         "python" => Some(("pylsp", vec![])),
@@ -905,8 +921,8 @@ pub async fn get_symbols(Json(payload): Json<SymbolsRequest>) -> Json<SymbolsRes
         "dart" => Some(("dart", vec!["language-server"])),
         "ruby" => Some(("solargraph", vec!["stdio"])),
         "kotlin" => Some(("kotlin-language-server", vec![])),
-        "java" => Some(("jdtls", vec!["-data", &jdtls_data])),
         "swift" => Some(("sourcekit-lsp", vec![])),
+        "csharp" => Some(("csharp-ls", vec![])),
         "html" => Some(("vscode-html-language-server", vec!["--stdio"])),
         "css" => Some(("vscode-css-language-server", vec!["--stdio"])),
         "vue" => Some(("vue-language-server", vec!["--stdio"])),
@@ -921,14 +937,24 @@ pub async fn get_symbols(Json(payload): Json<SymbolsRequest>) -> Json<SymbolsRes
         let servers_arc = lsp::get_servers();
         let mut servers = servers_arc.lock().unwrap();
         if !servers.contains_key(&lang) {
+            // Self-heal: install the LSP server if its binary is missing, so
+            // language features work even when setup was skipped/failed.
+            let _ = crate::utils::ensure_lsp_installed(&lang);
             let root_uri = format!("file://{}", project_dir);
-            let final_cmd = crate::utils::resolve_lsp_executable(&lang, cmd);
+            // Python LSP (`pylsp`) may not be on PATH as a script; fall back to
+            // `python3 -m pylsp` so it resolves through the interpreter.
+            let (final_cmd, final_args): (String, Vec<String>) = if cmd == "pylsp" {
+                let (c, a) = crate::utils::resolve_pylsp();
+                (c, a)
+            } else {
+                (crate::utils::resolve_lsp_executable(&lang, cmd), args.iter().map(|s| s.to_string()).collect())
+            };
 
             println!(
-                "🚀 Starting LSP server for symbols: {} (root: {})",
-                final_cmd, root_uri
+                "🚀 Starting LSP server for symbols: {} {:?} (root: {})",
+                final_cmd, final_args, root_uri
             );
-            match lsp::LspClient::new(&final_cmd, &args, Some(&root_uri)) {
+            match lsp::LspClient::new(&final_cmd, &final_args, Some(&root_uri)) {
                 Ok(client) => {
                     servers.insert(lang.clone(), client);
                 }
@@ -990,11 +1016,11 @@ pub async fn get_definition(Json(payload): Json<DefinitionRequest>) -> Json<Defi
             "go" => format!("file://{}/main.go", project_dir),
             "c" => format!("file://{}/main.c", project_dir),
             "cpp" => format!("file://{}/main.cpp", project_dir),
-            "java" => format!("file://{}/main.java", project_dir),
             "dart" => format!("file://{}/lib/main.dart", project_dir),
             "ruby" => format!("file://{}/main.rb", project_dir),
             "kotlin" => format!("file://{}/main.kt", project_dir),
             "swift" => format!("file://{}/main.swift", project_dir),
+            "csharp" => format!("file://{}/Program.cs", project_dir),
             "html" => format!("file://{}/index.html", project_dir),
             "css" => format!("file://{}/style.css", project_dir),
             "vue" => format!("file://{}/Component.vue", project_dir),
@@ -1004,7 +1030,6 @@ pub async fn get_definition(Json(payload): Json<DefinitionRequest>) -> Json<Defi
         }
     };
 
-    let jdtls_data = format!("{}/.jdtls_data", project_dir);
     let lsp_cmd = match lang.as_str() {
         "rust" => Some(("rust-analyzer", vec![])),
         "python" => Some(("pylsp", vec![])),
@@ -1016,8 +1041,8 @@ pub async fn get_definition(Json(payload): Json<DefinitionRequest>) -> Json<Defi
         "dart" => Some(("dart", vec!["language-server"])),
         "ruby" => Some(("solargraph", vec!["stdio"])),
         "kotlin" => Some(("kotlin-language-server", vec![])),
-        "java" => Some(("jdtls", vec!["-data", &jdtls_data])),
         "swift" => Some(("sourcekit-lsp", vec![])),
+        "csharp" => Some(("csharp-ls", vec![])),
         "html" => Some(("vscode-html-language-server", vec!["--stdio"])),
         "css" => Some(("vscode-css-language-server", vec!["--stdio"])),
         "vue" => Some(("vue-language-server", vec!["--stdio"])),
@@ -1032,14 +1057,24 @@ pub async fn get_definition(Json(payload): Json<DefinitionRequest>) -> Json<Defi
         let servers_arc = lsp::get_servers();
         let mut servers = servers_arc.lock().unwrap();
         if !servers.contains_key(&lang) {
+            // Self-heal: install the LSP server if its binary is missing, so
+            // language features work even when setup was skipped/failed.
+            let _ = crate::utils::ensure_lsp_installed(&lang);
             let root_uri = format!("file://{}", project_dir);
-            let final_cmd = crate::utils::resolve_lsp_executable(&lang, cmd);
+            // Python LSP (`pylsp`) may not be on PATH as a script; fall back to
+            // `python3 -m pylsp` so it resolves through the interpreter.
+            let (final_cmd, final_args): (String, Vec<String>) = if cmd == "pylsp" {
+                let (c, a) = crate::utils::resolve_pylsp();
+                (c, a)
+            } else {
+                (crate::utils::resolve_lsp_executable(&lang, cmd), args.iter().map(|s| s.to_string()).collect())
+            };
 
             println!(
-                "🚀 Starting LSP server for definition: {} (root: {})",
-                final_cmd, root_uri
+                "🚀 Starting LSP server for definition: {} {:?} (root: {})",
+                final_cmd, final_args, root_uri
             );
-            match lsp::LspClient::new(&final_cmd, &args, Some(&root_uri)) {
+            match lsp::LspClient::new(&final_cmd, &final_args, Some(&root_uri)) {
                 Ok(client) => {
                     servers.insert(lang.clone(), client);
                 }
@@ -1103,11 +1138,11 @@ pub async fn get_references(Json(payload): Json<ReferencesRequest>) -> Json<Refe
             "go" => format!("file://{}/main.go", project_dir),
             "c" => format!("file://{}/main.c", project_dir),
             "cpp" => format!("file://{}/main.cpp", project_dir),
-            "java" => format!("file://{}/main.java", project_dir),
             "dart" => format!("file://{}/lib/main.dart", project_dir),
             "ruby" => format!("file://{}/main.rb", project_dir),
             "kotlin" => format!("file://{}/main.kt", project_dir),
             "swift" => format!("file://{}/main.swift", project_dir),
+            "csharp" => format!("file://{}/Program.cs", project_dir),
             "html" => format!("file://{}/index.html", project_dir),
             "css" => format!("file://{}/style.css", project_dir),
             "vue" => format!("file://{}/Component.vue", project_dir),
@@ -1117,7 +1152,6 @@ pub async fn get_references(Json(payload): Json<ReferencesRequest>) -> Json<Refe
         }
     };
 
-    let jdtls_data = format!("{}/.jdtls_data", project_dir);
     let lsp_cmd = match lang.as_str() {
         "rust" => Some(("rust-analyzer", vec![])),
         "python" => Some(("pylsp", vec![])),
@@ -1129,8 +1163,8 @@ pub async fn get_references(Json(payload): Json<ReferencesRequest>) -> Json<Refe
         "dart" => Some(("dart", vec!["language-server"])),
         "ruby" => Some(("solargraph", vec!["stdio"])),
         "kotlin" => Some(("kotlin-language-server", vec![])),
-        "java" => Some(("jdtls", vec!["-data", &jdtls_data])),
         "swift" => Some(("sourcekit-lsp", vec![])),
+        "csharp" => Some(("csharp-ls", vec![])),
         "html" => Some(("vscode-html-language-server", vec!["--stdio"])),
         "css" => Some(("vscode-css-language-server", vec!["--stdio"])),
         "vue" => Some(("vue-language-server", vec!["--stdio"])),
@@ -1145,14 +1179,24 @@ pub async fn get_references(Json(payload): Json<ReferencesRequest>) -> Json<Refe
         let servers_arc = lsp::get_servers();
         let mut servers = servers_arc.lock().unwrap();
         if !servers.contains_key(&lang) {
+            // Self-heal: install the LSP server if its binary is missing, so
+            // language features work even when setup was skipped/failed.
+            let _ = crate::utils::ensure_lsp_installed(&lang);
             let root_uri = format!("file://{}", project_dir);
-            let final_cmd = crate::utils::resolve_lsp_executable(&lang, cmd);
+            // Python LSP (`pylsp`) may not be on PATH as a script; fall back to
+            // `python3 -m pylsp` so it resolves through the interpreter.
+            let (final_cmd, final_args): (String, Vec<String>) = if cmd == "pylsp" {
+                let (c, a) = crate::utils::resolve_pylsp();
+                (c, a)
+            } else {
+                (crate::utils::resolve_lsp_executable(&lang, cmd), args.iter().map(|s| s.to_string()).collect())
+            };
 
             println!(
-                "🚀 Starting LSP server for references: {} (root: {})",
-                final_cmd, root_uri
+                "🚀 Starting LSP server for references: {} {:?} (root: {})",
+                final_cmd, final_args, root_uri
             );
-            match lsp::LspClient::new(&final_cmd, &args, Some(&root_uri)) {
+            match lsp::LspClient::new(&final_cmd, &final_args, Some(&root_uri)) {
                 Ok(client) => {
                     servers.insert(lang.clone(), client);
                 }
@@ -1233,7 +1277,6 @@ pub async fn get_hover(Json(payload): Json<HoverRequest>) -> Json<HoverResponse>
         format!("file://{}/{}", project_dir, payload.file_path)
     };
 
-    let jdtls_data = format!("{}/.jdtls_data", project_dir);
     let lsp_cmd = match lang.as_str() {
         "rust" => Some(("rust-analyzer", vec![])),
         "python" => Some(("pylsp", vec![])),
@@ -1242,19 +1285,11 @@ pub async fn get_hover(Json(payload): Json<HoverRequest>) -> Json<HoverResponse>
         }
         "go" => Some(("gopls", vec![])),
         "c" | "cpp" => Some(("clangd", vec![])),
-        "java" => Some((
-            "jdtls",
-            vec![
-                "-data",
-                &jdtls_data,
-                "--jvm-arg=-XX:+UseG1GC",
-                "--jvm-arg=-XX:+UseStringDeduplication",
-            ],
-        )),
         "dart" => Some(("dart", vec!["language-server"])),
         "ruby" => Some(("solargraph", vec!["stdio"])),
         "kotlin" => Some(("kotlin-language-server", vec![])),
         "swift" => Some(("sourcekit-lsp", vec![])),
+        "csharp" => Some(("csharp-ls", vec![])),
         "html" => Some(("vscode-html-language-server", vec!["--stdio"])),
         "css" => Some(("vscode-css-language-server", vec!["--stdio"])),
         "vue" => Some(("vue-language-server", vec!["--stdio"])),
@@ -1271,14 +1306,24 @@ pub async fn get_hover(Json(payload): Json<HoverRequest>) -> Json<HoverResponse>
         let mut servers = servers_arc.lock().unwrap();
 
         if !servers.contains_key(&lang) {
+            // Self-heal: install the LSP server if its binary is missing, so
+            // language features work even when setup was skipped/failed.
+            let _ = crate::utils::ensure_lsp_installed(&lang);
             let root_uri = format!("file://{}", project_dir);
-            let final_cmd = crate::utils::resolve_lsp_executable(&lang, cmd);
+            // Python LSP (`pylsp`) may not be on PATH as a script; fall back to
+            // `python3 -m pylsp` so it resolves through the interpreter.
+            let (final_cmd, final_args): (String, Vec<String>) = if cmd == "pylsp" {
+                let (c, a) = crate::utils::resolve_pylsp();
+                (c, a)
+            } else {
+                (crate::utils::resolve_lsp_executable(&lang, cmd), args.iter().map(|s| s.to_string()).collect())
+            };
 
             println!(
-                "🚀 Starting LSP server for hover: {} (root: {})",
-                final_cmd, root_uri
+                "🚀 Starting LSP server for hover: {} {:?} (root: {})",
+                final_cmd, final_args, root_uri
             );
-            match lsp::LspClient::new(&final_cmd, &args, Some(&root_uri)) {
+            match lsp::LspClient::new(&final_cmd, &final_args, Some(&root_uri)) {
                 Ok(client) => {
                     servers.insert(lang.clone(), client);
                 }
@@ -1608,9 +1653,12 @@ pub async fn create_project(
     match lang.as_str() {
         "rust" => {
             let _ = fs::create_dir_all(&project_dir);
-            let created_with_cmd = run_command_in_dir("cargo", &["init", "--bin"], &project_dir);
-            if !created_with_cmd {
-                let _ = fs::create_dir_all(project_path.join("src"));
+            let _ = run_command_in_dir("cargo", &["init", "--bin"], &project_dir);
+            // cargo may be missing/unconfigured (e.g. install aborted); don't
+            // trust its exit code — only skip the manual scaffold if the
+            // manifest actually exists on disk.
+            if !project_path.join("Cargo.toml").exists() {
+                let _ = fs::create_dir_all(&project_path.join("src"));
                 let _ = fs::write(
                     project_path.join("Cargo.toml"),
                     format!(
@@ -1663,29 +1711,6 @@ pub async fn create_project(
                     "void main() {\n  print(\"Hello, Dart!\");\n}\n",
                 );
             }
-        }
-        "java" => {
-            let _ = fs::create_dir_all(&project_dir);
-            let _ = fs::write(
-                project_path.join("Main.java"),
-                "public class Main {\n    public static void main(String[] args) {\n        System.out.println(\"Hello, Java!\");\n    }\n}\n",
-            );
-            let _ = fs::write(
-                project_path.join("pom.xml"),
-                format!(
-                    r#"<project xmlns="http://maven.apache.org/POM/4.0.0"
-         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
-    <modelVersion>4.0.0</modelVersion>
-    <groupId>com.project</groupId>
-    <artifactId>{}</artifactId>
-    <version>1.0-SNAPSHOT</version>
-    <dependencies>
-    </dependencies>
-</project>"#,
-                    name
-                ),
-            );
         }
         "c" => {
             let _ = fs::create_dir_all(&project_dir);
@@ -1784,6 +1809,23 @@ pub async fn create_project(
                                 "{{\n  \"name\": \"{}\",\n  \"version\": \"1.0.0\",\n  \"main\": \"main.{}\",\n  \"dependencies\": {{}}\n}}\n",
                                 name, ext
                             ),
+                        );
+                    }
+                    // A TypeScript project needs a tsconfig.json or
+                    // typescript-language-server won't analyze/diagnose it.
+                    if lang == "typescript" {
+                        let _ = fs::write(
+                            project_path.join("tsconfig.json"),
+                            "{\n  \"compilerOptions\": {\n    \"target\": \"ES2020\",\n    \"module\": \"ESNext\",\n    \"moduleResolution\": \"node\",\n    \"strict\": true,\n    \"esModuleInterop\": true,\n    \"skipLibCheck\": true,\n    \"noEmit\": true\n  },\n  \"include\": [\"**/*.ts\"]\n}\n",
+                        );
+                    }
+                    // A JavaScript project needs a jsconfig.json with checkJs so
+                    // typescript-language-server reports type/semantic errors in
+                    // .js files (otherwise it only checks syntax).
+                    if lang == "javascript" {
+                        let _ = fs::write(
+                            project_path.join("jsconfig.json"),
+                            "{\n  \"compilerOptions\": {\n    \"target\": \"ES2020\",\n    \"module\": \"ESNext\",\n    \"moduleResolution\": \"node\",\n    \"checkJs\": true,\n    \"allowJs\": true,\n    \"esModuleInterop\": true,\n    \"skipLibCheck\": true,\n    \"noEmit\": true\n  },\n  \"include\": [\"**/*.js\"]\n}\n",
                         );
                     }
                 }
@@ -2009,6 +2051,22 @@ pub async fn create_project(
                 format!("Hello, World!\nProject: {}\n", name),
             );
         }
+    }
+
+    // Verify files were actually written. Every write above is best-effort
+    // (`let _ =`), so a bad/unwritable path would otherwise leave an empty dir
+    // and the frontend would navigate to a silent blank editor.
+    let created = fs::read_dir(&project_dir)
+        .map(|mut entries| entries.next().is_some())
+        .unwrap_or(false);
+    if !created {
+        return Json(crate::models::CreateProjectResponse {
+            success: false,
+            error: format!(
+                "Could not write project files at '{}'. Check that the location is writable (e.g. grant storage permission, or pick a different Project Location).",
+                project_dir
+            ),
+        });
     }
 
     Json(crate::models::CreateProjectResponse {

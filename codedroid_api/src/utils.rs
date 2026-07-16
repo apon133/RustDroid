@@ -34,6 +34,16 @@ pub fn resolve_project_dir(path: &str) -> String {
             || std::path::Path::new("/storage/emulated/0").exists();
 
         if is_android {
+            if sub_dir == "Codedroid_Projects" {
+                // ponytail: compiler and build tools (e.g. Swift, Go, C/C++) require execution permissions (exec).
+                // Shared storage (/sdcard) is mounted with 'noexec' by Android, which blocks execution.
+                // Hence, projects are kept in the private home folder.
+                let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
+                let local_path = format!("{}/{}{}", home, sub_dir, relative_path);
+                let _ = create_dir_for_path(&local_path);
+                return local_path;
+            }
+
             let android_folder = match sub_dir {
                 "Desktop" => "Download/codedroid_desktop",
                 "Documents" => "Documents/codedroid",
@@ -73,7 +83,16 @@ pub fn resolve_project_dir(path: &str) -> String {
             local_path
         }
     } else {
-        path.to_string()
+        // No virtual prefix. If already absolute, return as-is.
+        // Otherwise treat as a bare project name under Codedroid_Projects/.
+        if path.starts_with('/') {
+            path.to_string()
+        } else {
+            let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
+            let resolved = format!("{}/Codedroid_Projects/{}", home, path);
+            let _ = create_dir_for_path(&resolved);
+            resolved
+        }
     }
 }
 
@@ -138,12 +157,15 @@ pub fn extract_prefix(code: &str, line: u32, character: u32) -> String {
 pub fn resolve_lsp_executable(lang: &str, cmd: &str) -> String {
     let home = std::env::var("HOME").unwrap_or_default();
 
-    // 1. Check if it's already in the PATH
+    // 1. Check if it's already in the PATH, returning the full path if resolved
     #[cfg(not(windows))]
     {
         if let Ok(output) = std::process::Command::new("which").arg(cmd).output() {
             if output.status.success() {
-                return cmd.to_string();
+                let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if !path.is_empty() {
+                    return path;
+                }
             }
         }
     }
@@ -151,7 +173,13 @@ pub fn resolve_lsp_executable(lang: &str, cmd: &str) -> String {
     {
         if let Ok(output) = std::process::Command::new("where").arg(cmd).output() {
             if output.status.success() {
-                return cmd.to_string();
+                let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if !path.is_empty() {
+                    let first_line = path.lines().next().unwrap_or("").to_string();
+                    if !first_line.is_empty() {
+                        return first_line;
+                    }
+                }
             }
         }
     }
@@ -161,7 +189,22 @@ pub fn resolve_lsp_executable(lang: &str, cmd: &str) -> String {
     let termux_prefix =
         std::env::var("PREFIX").unwrap_or_else(|_| "/data/data/com.termux/files/usr".to_string());
 
-    let mut search_paths = vec![
+    // 2b. Ask npm where its global bin actually lives — covers any custom
+    // NPM_CONFIG_PREFIX (e.g. the app's usr dir) the static list might miss.
+    let mut search_paths = vec![];
+    if let Ok(out) = std::process::Command::new("npm")
+        .args(["bin", "-g"])
+        .output()
+    {
+        if let Ok(dir) = String::from_utf8(out.stdout) {
+            let dir = dir.trim().to_string();
+            if !dir.is_empty() {
+                search_paths.push(format!("{}/{}", dir, cmd));
+            }
+        }
+    }
+
+    search_paths.extend(vec![
         // Termux (Android) — checked first on Android devices
         format!("{}/bin/{}", termux_prefix, cmd),
         // macOS Homebrew (Apple Silicon)
@@ -178,7 +221,7 @@ pub fn resolve_lsp_executable(lang: &str, cmd: &str) -> String {
         format!("{}/alpine/usr/local/bin/{}", home, cmd),
         format!("{}/alpine/usr/bin/{}", home, cmd),
         format!("{}/alpine/bin/{}", home, cmd),
-    ];
+    ]);
 
     // Language specific paths
     match lang {
@@ -207,25 +250,26 @@ pub fn resolve_lsp_executable(lang: &str, cmd: &str) -> String {
             search_paths.push(format!("{}/lib/node_modules/.bin/{}", termux_prefix, cmd));
         }
         "kotlin" => {
+            // npm install -g puts the wrapper at $PREFIX/bin/ and the actual
+            // JVM binary at $PREFIX/lib/node_modules/kotlin-language-server/server/bin/
+            // GitHub releases install lands at $HOME/.kotlin-language-server/server/bin/
+            search_paths.push(format!("{}/.kotlin-language-server/server/bin/kotlin-language-server", home));
+            search_paths.push(format!("{}/lib/node_modules/kotlin-language-server/server/bin/kotlin-language-server", termux_prefix));
+            search_paths.push(format!("{}/lib/node_modules/.bin/kotlin-language-server", termux_prefix));
+            search_paths.push(format!("{}/.npm-global/lib/node_modules/kotlin-language-server/server/bin/kotlin-language-server", home));
             search_paths.push("/usr/share/kotlin/kotlinc/bin/kotlin-language-server".to_string());
             search_paths.push("/usr/share/kotlin/bin/kotlin-language-server".to_string());
             search_paths.push(format!("/opt/homebrew/bin/{}", cmd));
             search_paths.push(format!("/usr/local/bin/{}", cmd));
-            // Termux
-            search_paths.push(format!("{}/bin/{}", termux_prefix, cmd));
-        }
-        "java" => {
-            search_paths.push("/usr/share/java/jdtls/bin/jdtls".to_string());
-            search_paths.push("/usr/share/jdtls/bin/jdtls".to_string());
-            search_paths.push(format!("/opt/homebrew/bin/{}", cmd));
-            search_paths.push(format!("/usr/local/bin/{}", cmd));
-            // Termux
             search_paths.push(format!("{}/bin/{}", termux_prefix, cmd));
         }
         "swift" => {
             search_paths.push("/usr/bin/sourcekit-lsp".to_string());
             // Common path on macOS with Xcode
             search_paths.push("/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/sourcekit-lsp".to_string());
+        }
+        "csharp" => {
+            search_paths.push(format!("{}/.dotnet/tools/{}", home, cmd));
         }
         _ => {}
     }
@@ -235,6 +279,22 @@ pub fn resolve_lsp_executable(lang: &str, cmd: &str) -> String {
         if std::path::Path::new(path).exists() {
             resolved_path = Some(path.clone());
             break;
+        }
+    }
+
+    // 3. Last resort: scan the real PATH (execvp-style) so a binary that is
+    //    genuinely on PATH still resolves even when `which` is unavailable in
+    //    the sandbox (e.g. minimal Android envs) or lives outside our static
+    //    list. This keeps resolution consistent with what `Command::new` spawns.
+    if resolved_path.is_none() {
+        if let Ok(path_env) = std::env::var("PATH") {
+            for dir in std::env::split_paths(&path_env) {
+                let candidate = dir.join(cmd);
+                if candidate.exists() {
+                    resolved_path = Some(candidate.to_string_lossy().to_string());
+                    break;
+                }
+            }
         }
     }
 
@@ -248,6 +308,222 @@ pub fn resolve_lsp_executable(lang: &str, cmd: &str) -> String {
         ));
         cmd.to_string()
     }
+}
+
+/// Best-effort install of a missing LSP server so language features self-heal
+/// even if the language-setup step was skipped, failed, or its files were
+/// wiped by a bootstrap reconcile. Returns true if the server binary is now
+/// resolvable.
+///
+/// `lang` is the language key; `bin` is the LSP executable we need. We only
+/// attempt an install when the binary is genuinely missing (resolver returned
+/// the bare name), so already-working languages are untouched.
+/// Returns the LSP executable name associated with a language key (used by
+/// `ensure_lsp_installed` to check presence after a one-time install attempt).
+fn lsp_bin_for(lang: &str) -> &'static str {
+    match lang {
+        "javascript" | "typescript" | "jsx" | "tsx" => "typescript-language-server",
+        "html" => "vscode-html-language-server",
+        "css" => "vscode-css-language-server",
+        "vue" => "vue-language-server",
+        "svelte" => "svelteserver",
+        "angular" => "ngserver",
+        "rust" => "rust-analyzer",
+        "kotlin" => "kotlin-language-server",
+        "csharp" => "csharp-ls",
+        _ => "",
+    }
+}
+
+pub fn ensure_lsp_installed(lang: &str) -> bool {
+    use std::sync::{OnceLock, Mutex};
+    static ATTEMPTED: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    let attempted = ATTEMPTED.get_or_init(|| Mutex::new(std::collections::HashSet::new()));
+    // Only attempt an install once per language per process, so a missing
+    // server doesn't trigger `npm install` on every keystroke.
+    if attempted.lock().unwrap().contains(lang) {
+        let bin = lsp_bin_for(lang);
+        return resolve_lsp_executable(lang, bin) != bin;
+    }
+    attempted.lock().unwrap().insert(lang.to_string());
+
+    let (bin, install): (&str, &str) = match lang {
+        "javascript" | "typescript" | "jsx" | "tsx" => (
+            "typescript-language-server",
+            "npm install -g typescript@5 typescript-language-server vscode-langservers-extracted",
+        ),
+        "html" => (
+            "vscode-html-language-server",
+            "npm install -g vscode-langservers-extracted",
+        ),
+        "css" => (
+            "vscode-css-language-server",
+            "npm install -g vscode-langservers-extracted",
+        ),
+        "vue" => (
+            "vue-language-server",
+            "npm install -g @vue/language-server typescript@5 tsx",
+        ),
+        "svelte" => (
+            "svelteserver",
+            "npm install -g svelte-language-server typescript@5 tsx",
+        ),
+        "angular" => (
+            "ngserver",
+            "npm install -g @angular/language-server typescript@5 tsx",
+        ),
+        "rust" => (
+            "rust-analyzer",
+            "pkg install -y rust-analyzer 2>/dev/null || cargo install rust-analyzer 2>/dev/null || true",
+        ),
+        "kotlin" => (
+            "kotlin-language-server",
+            // pkg install fails (not in Termux main repo); fallback to GitHub releases.
+            // Write to $HOME (always writable). wget often not installed, skip it.
+            // Patch DEFAULT_JVM_OPTS to remove nested double-quotes that cause ClassNotFoundException on Android.
+            "mkdir -p $HOME/.kotlin-language-server && \
+            curl -fsSL https://github.com/fwcd/kotlin-language-server/releases/latest/download/server.zip \
+              -o $HOME/kls.zip && \
+            unzip -o $HOME/kls.zip -d $HOME/.kotlin-language-server/ && \
+            sed -i '/DEFAULT_JVM_OPTS=/s/'\\''\"-D/\"-D/g' $HOME/.kotlin-language-server/server/bin/kotlin-language-server && \
+            sed -i '/DEFAULT_JVM_OPTS=/s/\"'\\''/\"/g' $HOME/.kotlin-language-server/server/bin/kotlin-language-server && \
+            termux-fix-shebang $HOME/.kotlin-language-server/server/bin/kotlin-language-server && \
+            chmod +x $HOME/.kotlin-language-server/server/bin/kotlin-language-server && \
+            mkdir -p $HOME/.config/kotlin-language-server && \
+            echo '#!/bin/sh' > $HOME/.config/kotlin-language-server/classpath && \
+            echo 'echo \"$HOME/.kotlin-language-server/server/lib/kotlin-stdlib-2.1.0.jar:$HOME/.kotlin-language-server/server/lib/kotlin-reflect-2.1.0.jar:$HOME/.kotlin-language-server/server/lib/kotlin-stdlib-jdk8-2.1.0.jar:$HOME/.kotlin-language-server/server/lib/kotlin-stdlib-jdk7-2.1.0.jar\"' >> $HOME/.config/kotlin-language-server/classpath && \
+            termux-fix-shebang $HOME/.config/kotlin-language-server/classpath && \
+            chmod +x $HOME/.config/kotlin-language-server/classpath && \
+            rm -f $HOME/kls.zip",
+        ),
+        "csharp" => (
+            "csharp-ls",
+            "dotnet tool install -g csharp-ls || true",
+        ),
+        _ => return true,
+    };
+
+    // JS/TS need a compatible TypeScript (v5); v7 breaks typescript-language-server
+    // even when the server binary itself is already installed. Pin it regardless.
+    if matches!(lang, "javascript" | "typescript" | "jsx" | "tsx") {
+        let _ = std::process::Command::new("sh")
+            .args(["-c", "npm install -g typescript@5 2>/dev/null || true"])
+            .output();
+    }
+
+    // Already present at a real path?
+    if resolve_lsp_executable(lang, bin) != bin {
+        return true;
+    }
+
+    log_message(&format!(
+        "⚠️ [LSP] '{}' missing for '{}' — attempting install: {}",
+        bin, lang, install
+    ));
+    // Use Termux's sh so that pkg/curl/wget/unzip are on PATH.
+    // Android's /system/bin/sh has none of those tools.
+    let termux_prefix = std::env::var("PREFIX")
+        .unwrap_or_else(|_| "/data/data/com.termux/files/usr".to_string());
+    let home = std::env::var("HOME").unwrap_or_default();
+    let tmpdir = std::env::var("TMPDIR")
+        .unwrap_or_else(|_| format!("{}/tmp", termux_prefix));
+    let termux_sh = format!("{}/bin/sh", termux_prefix);
+    let sh_cmd = if std::path::Path::new(&termux_sh).exists() {
+        termux_sh
+    } else {
+        "sh".to_string()
+    };
+    // Prepend Termux bin to PATH so pkg/curl/wget/unzip resolve correctly.
+    let base_path = std::env::var("PATH").unwrap_or_default();
+    let full_path = format!("{}/bin:{}", termux_prefix, base_path);
+    let install_result = std::process::Command::new(&sh_cmd)
+        .env("HOME", &home)
+        .env("PREFIX", &termux_prefix)
+        .env("PATH", &full_path)
+        .env("TMPDIR", &tmpdir)
+        .args(["-c", install])
+        .output();
+    match install_result {
+        Ok(out) => {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            log_message(&format!(
+                "[LSP Install] exit={} stdout='{}' stderr='{}'",
+                out.status.code().unwrap_or(-1),
+                stdout.trim().chars().take(300).collect::<String>(),
+                stderr.trim().chars().take(300).collect::<String>(),
+            ));
+        }
+        Err(e) => {
+            log_message(&format!("[LSP Install] failed to spawn sh: {}", e));
+        }
+    }
+
+    resolve_lsp_executable(lang, bin) != bin
+}
+
+/// Resolve the Python LSP (`pylsp`). `python-lsp-server` installs a `pylsp`
+/// console script, but on some environments (e.g. Termux/Android without a
+/// symlinked bin, or venvs) the script is not on the spawned process PATH while
+/// the `python3` interpreter is. In that case fall back to `python3 -m pylsp`,
+/// which always resolves through the active interpreter.
+///
+/// Returns `(cmd, args)` suitable for `Command::new(cmd).args(args)`.
+pub fn resolve_pylsp() -> (String, Vec<String>) {
+    // 1. Prefer the dedicated `pylsp` script if it resolves cleanly.
+    let direct = resolve_lsp_executable("python", "pylsp");
+    if direct != "pylsp" {
+        return (direct, vec![]);
+    }
+
+    // 2. Resolve `python3` (or `python`) and run the module.
+    let python_candidates = ["python3", "python"];
+    let home = std::env::var("HOME").unwrap_or_default();
+    let termux_prefix =
+        std::env::var("PREFIX").unwrap_or_else(|_| "/data/data/com.termux/files/usr".to_string());
+
+    for py in python_candidates {
+        let mut found = None;
+
+        // `which` check
+        #[cfg(not(windows))]
+        {
+            if let Ok(output) = std::process::Command::new("which").arg(py).output() {
+                if output.status.success() {
+                    found = Some(py.to_string());
+                }
+            }
+        }
+
+        // Common explicit locations
+        if found.is_none() {
+            let explicit = [
+                format!("{}/bin/{}", termux_prefix, py),
+                format!("{}/.local/bin/{}", home, py),
+                format!("/opt/homebrew/bin/{}", py),
+                format!("/usr/local/bin/{}", py),
+                format!("/usr/bin/{}", py),
+            ];
+            for p in explicit {
+                if std::path::Path::new(&p).exists() {
+                    found = Some(p);
+                    break;
+                }
+            }
+        }
+
+        if let Some(py_path) = found {
+            log_message(&format!(
+                "🔍 [LSP Resolution] Using '{} -m pylsp' for Python LSP",
+                py_path
+            ));
+            return (py_path, vec!["-m".to_string(), "pylsp".to_string()]);
+        }
+    }
+
+    // 3. Last resort: rely on PATH to locate `pylsp` or `python3`.
+    log_message("⚠️ [LSP Resolution] Falling back to bare 'pylsp' for Python LSP");
+    ("pylsp".to_string(), vec![])
 }
 
 /// Dynamically resolve the TypeScript SDK `lib` directory.
@@ -291,6 +567,7 @@ pub fn setup_env_path() {
     paths.push(format!("{}/.cargo/bin", home));
     paths.push(format!("{}/.local/bin", home));
     paths.push(format!("{}/.npm-global/bin", home));
+    paths.push(format!("{}/.dotnet/tools", home));
     paths.push(format!("{}/go/bin", home));
 
     // Alpine Linux PRoot paths (tools installed inside the distro are available here
@@ -380,6 +657,28 @@ pub fn setup_env_path() {
     std::env::set_var("TMPDIR", &resolved_tmp);
     std::env::set_var("TMP", &resolved_tmp);
     std::env::set_var("TEMP", &resolved_tmp);
+
+    // ponytail: dotnet SDK environment setup for global tools like csharp-ls inside Termux
+    let prefix = std::env::var("PREFIX").unwrap_or_else(|_| "/data/data/com.termux/files/usr".to_string());
+    let dotnet_root = format!("{}/lib/dotnet", prefix);
+    if std::path::Path::new(&dotnet_root).exists() {
+        std::env::set_var("DOTNET_ROOT", &dotnet_root);
+        if let Ok(entries) = std::fs::read_dir(format!("{}/sdk", dotnet_root)) {
+            let mut versions: Vec<String> = entries
+                .flatten()
+                .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect();
+            versions.sort();
+            if let Some(latest_version) = versions.last() {
+                let msbuild_sdks = format!("{}/sdk/{}/Sdks", dotnet_root, latest_version);
+                std::env::set_var("MSBuildSDKsPath", msbuild_sdks);
+            }
+        }
+        // Prevent ICU/globalization crashes in the BuildHost subprocess on Android
+        std::env::set_var("DOTNET_SYSTEM_GLOBALIZATION_INVARIANT", "1");
+        std::env::set_var("DOTNET_NOLOGO", "1");
+    }
 }
 
 use std::sync::{OnceLock, Mutex};

@@ -3834,6 +3834,109 @@ body.dragging-panel iframe {
   transform: rotate(-90deg);
 }
 
+.git-setup-box {
+  padding: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px dashed rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  margin: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.git-setup-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 2px;
+}
+
+.git-setup-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.git-setup-label {
+  font-size: 10px;
+  color: var(--text3);
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
+.git-setup-input {
+  width: 100%;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  padding: 6px 8px;
+  font-size: 11px;
+  font-family: inherit;
+  outline: none;
+}
+
+.git-setup-input:focus {
+  border-color: var(--accent);
+}
+
+.git-setup-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.git-setup-checkbox-row input {
+  cursor: pointer;
+}
+
+.git-setup-btn {
+  background: var(--accent, #3b82f6);
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 6px 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: filter 0.15s ease;
+}
+
+.git-setup-btn:hover {
+  filter: brightness(1.1);
+}
+
+.git-setup-links {
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.git-setup-link {
+  font-size: 10px;
+  color: var(--accent);
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.git-setup-link:hover {
+  text-decoration: underline;
+}
+
 .git-commit-box {
   padding: 12px;
   display: flex;
@@ -4745,5 +4848,90 @@ body.dragging-panel iframe {
   outline: none;
 }
 
+/* ── Shared tab bar (downloads / logs) ── */
+.tab-bar {
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px 0;
+}
+.tab-btn {
+  flex: 1;
+  background: var(--surface, #1d1d1d);
+  color: var(--text2, #aaa);
+  border: 1px solid var(--border, #2a2a2a);
+  border-radius: 10px;
+  padding: 8px 0;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tab-btn.active {
+  background: #2d2d2d;
+  color: #fff;
+  border-color: #3a3a3a;
+}
 
+/* ── Downloads / Setup Hub ── */
+.downloads-page { background: #161616; min-height: 100vh; height: calc(100vh - 60px); height: calc(100dvh - 60px); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.downloads-sub { color: var(--text2, #999); font-size: 13px; padding: 12px 16px; line-height: 1.4; }
+.pkg-list { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; }
+.pkg-card {
+  background: #1d1d1d;
+  border: 1px solid var(--border, #2a2a2a);
+  border-radius: 14px;
+  padding: 12px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.pkg-icon { width: 42px; height: 42px; display: flex; align-items: center; justify-content: center; background: #262626; border-radius: 10px; }
+.pkg-icon img { width: 26px; height: 26px; }
+.pkg-info { flex: 1; min-width: 120px; }
+.pkg-name { color: #fff; font-weight: 600; font-size: 15px; }
+.pkg-state { display: flex; align-items: center; gap: 6px; font-size: 12px; margin-top: 2px; }
+.pkg-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+.pkg-action { margin-left: auto; }
+.btn-pkg-install { background: #228DF2; color: #000; border: none; border-radius: 20px; padding: 7px 18px; font-weight: 700; font-size: 12px; cursor: pointer; }
+.btn-pkg-del { background: rgba(211,47,47,0.15); color: #ff453a; border: 1px solid rgba(255,69,58,0.3); border-radius: 20px; padding: 7px 18px; font-weight: 700; font-size: 12px; cursor: pointer; }
+.pkg-spinner { width: 22px; height: 22px; border: 2px solid #228DF2; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.pkg-log { flex-basis: 100%; max-height: 140px; overflow: auto; background: #000; border: 1px solid var(--border, #2a2a2a); border-radius: 8px; padding: 8px; }
+.pkg-log pre { color: #0f0; font-family: monospace; font-size: 11px; white-space: pre-wrap; margin: 0; }
+
+.git-clone-section { margin: 8px 16px 24px; background: #1d1d1d; border: 1px solid var(--border, #2a2a2a); border-radius: 14px; padding: 16px; }
+.git-clone-title { display: flex; align-items: center; gap: 8px; color: #fff; font-weight: 600; font-size: 14px; margin-bottom: 12px; }
+.git-clone-row { display: flex; gap: 8px; }
+.git-clone-status { color: var(--text2, #999); font-size: 12px; margin-top: 10px; }
+.git-clone-log { margin-top: 8px; max-height: 120px; overflow: auto; background: #000; border-radius: 8px; padding: 8px; }
+.git-clone-log pre { color: #0f0; font-family: monospace; font-size: 11px; white-space: pre-wrap; margin: 0; }
+
+/* ── Terminal ── */
+.terminal-page { background: #000; min-height: 100vh; display: flex; flex-direction: column; }
+.terminal-status { display: flex; align-items: center; gap: 6px; padding: 6px 12px; background: #121212; color: #999; font-size: 11px; font-family: monospace; }
+.term-dot { width: 6px; height: 6px; border-radius: 50%; background: #ff453a; }
+.term-dot.alive { background: #32d74b; }
+.terminal-output { flex: 1; overflow: auto; padding: 8px 12px; }
+.terminal-pre { color: #d0d0d0; font-family: monospace; font-size: 14px; line-height: 1.2; white-space: pre-wrap; word-break: break-word; margin: 0; }
+.terminal-input-row { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #0a0a0a; border-top: 1px solid #222; }
+.terminal-prompt { color: #0f0; font-family: monospace; font-weight: 700; font-size: 14px; }
+.terminal-input { flex: 1; background: transparent; border: none; outline: none; color: #d0d0d0; font-family: monospace; font-size: 14px; }
+.terminal-keys { display: flex; gap: 6px; overflow-x: auto; padding: 6px 8px; background: #1c1c1c; }
+.term-key { background: #2c2c2c; color: #fff; border: none; border-radius: 4px; padding: 8px 10px; font-size: 11px; font-family: monospace; font-weight: 700; cursor: pointer; white-space: nowrap; }
+
+/* ── Logs ── */
+.logs-page { background: #161616; min-height: 100vh; height: calc(100vh - 60px); height: calc(100dvh - 60px); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.logs-action-bar { display: flex; justify-content: space-between; align-items: center; padding: 8px 16px; background: #151515; color: #999; font-size: 13px; }
+.logs-action-bar > div { display: flex; gap: 8px; }
+.logs-body { flex: 1; }
+.logs-center { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 48px 16px; gap: 16px; }
+.logs-error { color: #ff453a; padding: 24px; text-align: center; }
+.logs-list { background: #101010; padding: 12px; }
+.log-line { font-family: monospace; font-size: 11px; padding: 2px 0; }
+.log-normal { color: rgba(255,255,255,0.7); }
+.log-lsp-res { color: #7fd4ff; }
+.log-lsp-spawn { color: #32d74b; }
+.log-err { color: #ff453a; }
+.log-stderr { color: #ffd60a; }
+.muted { color: var(--text2, #888); }
 
