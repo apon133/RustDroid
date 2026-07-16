@@ -1034,14 +1034,34 @@ pub fn EditorPage() -> impl IntoView {
                     {move || preview_url.get().map(|_| view! {
                         <button
                             class=move || {
-                                if show_desktop_preview.get() {
+                                let is_active = if web_sys::window()
+                                    .and_then(|w| w.inner_width().ok())
+                                    .and_then(|v| v.as_f64())
+                                    .map(|w| w <= 768.0)
+                                    .unwrap_or(false) {
+                                    show_mobile_full_preview.get()
+                                } else {
+                                    show_desktop_preview.get()
+                                };
+                                if is_active {
                                     "btn-titlebar-action btn-preview active"
                                 } else {
                                     "btn-titlebar-action btn-preview"
                                 }
                             }
                             title="Toggle Web Preview"
-                            on:click=move |_| show_desktop_preview.update(|v| *v = !*v)>
+                            on:click=move |_| {
+                                let is_mobile = web_sys::window()
+                                    .and_then(|w| w.inner_width().ok())
+                                    .and_then(|v| v.as_f64())
+                                    .map(|w| w <= 768.0)
+                                    .unwrap_or(false);
+                                if is_mobile {
+                                    show_mobile_full_preview.update(|v| *v = !*v);
+                                } else {
+                                    show_desktop_preview.update(|v| *v = !*v);
+                                }
+                            }>
                             <LucideIcon name="globe" size="14" />
                             <span class="btn-text">"Preview"</span>
                         </button>
@@ -1596,6 +1616,7 @@ pub fn EditorPage() -> impl IntoView {
 
                         view! {
                             <>
+                            <div class="sidebar-overlay mobile-only" on:click=move |_| chat_open.set(false) />
                             <div class="agent-resize-gutter"></div>
                             <AgentPanel
                                 project_path=ppath

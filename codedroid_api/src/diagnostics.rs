@@ -139,6 +139,7 @@ pub async fn get_diagnostics_handler(
     let mut diagnostics = vec![];
 
     if let Some((cmd, args)) = lsp_cmd {
+        let server_key = format!("{}:{}", lang, project_dir);
         let servers_arc = lsp::get_servers();
 
         // Scope 1: Initialize server and sync file
@@ -148,7 +149,8 @@ pub async fn get_diagnostics_handler(
         // Scope 1: Initialize server and sync file
         {
             let mut servers = servers_arc.lock().unwrap();
-            if !servers.contains_key(&lang) {
+            if !servers.get(&server_key).map(|c| c.is_alive()).unwrap_or(false) {
+                servers.remove(&server_key);
                 let root_uri = format!("file://{}", project_dir);
                 // Python LSP (`pylsp`) may not be on PATH as a script; fall back to
                 // `python3 -m pylsp` so it resolves through the interpreter.
@@ -165,7 +167,7 @@ pub async fn get_diagnostics_handler(
                 );
                 match lsp::LspClient::new(&final_cmd, &final_args, Some(&root_uri)) {
                     Ok(client) => {
-                        servers.insert(lang.clone(), client);
+                        servers.insert(server_key.clone(), client);
                     }
                     Err(e) => {
                         println!("❌ Failed to start LSP server for {}: {}", lang, e);
@@ -173,7 +175,7 @@ pub async fn get_diagnostics_handler(
                 }
             }
 
-            if let Some(client) = servers.get_mut(&lang) {
+            if let Some(client) = servers.get_mut(&server_key) {
                 // Write the current code to disk
                 if let Some(ref rel_path) = payload.file_path {
                     let dest_path = format!("{}/{}", project_dir, rel_path);
@@ -219,7 +221,7 @@ pub async fn get_diagnostics_handler(
             while start_time.elapsed() < std::time::Duration::from_millis(wait_ms) {
                 {
                     let servers = servers_arc.lock().unwrap();
-                    if let Some(client) = servers.get(&lang) {
+                    if let Some(client) = servers.get(&server_key) {
                         if client.get_diagnostics_version(&file_uri) > start_version {
                             updated = true;
                             break;
@@ -239,7 +241,7 @@ pub async fn get_diagnostics_handler(
         // Scope 2: Retrieve current diagnostics
         {
             let mut servers = servers_arc.lock().unwrap();
-            if let Some(client) = servers.get_mut(&lang) {
+            if let Some(client) = servers.get_mut(&server_key) {
                 diagnostics = client.get_all_diagnostics(&project_dir);
             }
         }

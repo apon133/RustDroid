@@ -501,9 +501,11 @@ pub async fn get_completions(Json(payload): Json<CompletionRequest>) -> Json<Com
     let mut suggestions = vec![];
 
     if let Some((cmd, args)) = lsp_cmd {
+        let server_key = format!("{}:{}", lang, project_dir);
         let servers_arc = lsp::get_servers();
         let mut servers = servers_arc.lock().unwrap();
-        if !servers.contains_key(&lang) {
+        if !servers.get(&server_key).map(|c| c.is_alive()).unwrap_or(false) {
+            servers.remove(&server_key);
             // Self-heal: install the LSP server if its binary is missing, so
             // language features work even when setup was skipped/failed.
             let _ = crate::utils::ensure_lsp_installed(&lang);
@@ -523,7 +525,7 @@ pub async fn get_completions(Json(payload): Json<CompletionRequest>) -> Json<Com
             );
             match lsp::LspClient::new(&final_cmd, &final_args, Some(&root_uri)) {
                 Ok(client) => {
-                    servers.insert(lang.clone(), client);
+                    servers.insert(server_key.clone(), client);
                 }
                 Err(e) => {
                     println!("❌ Failed to start LSP server for {}: {}", lang, e);
@@ -531,7 +533,7 @@ pub async fn get_completions(Json(payload): Json<CompletionRequest>) -> Json<Com
             }
         }
 
-        if let Some(client) = servers.get_mut(&lang) {
+        if let Some(client) = servers.get_mut(&server_key) {
             if let Some(ref rel_path) = payload.file_path {
                 let dest_path = format!("{}/{}", project_dir, rel_path);
                 if let Some(parent) = std::path::Path::new(&dest_path).parent() {
@@ -554,7 +556,7 @@ pub async fn get_completions(Json(payload): Json<CompletionRequest>) -> Json<Com
                     println!("❌ LSP get_completions failed for {}: {}", lang, e);
                     if e.to_string().contains("Broken pipe") {
                         println!("🔌 Connection lost for {}, removing from cache...", lang);
-                        servers.remove(&lang);
+                        servers.remove(&server_key);
                     }
                 }
             }
@@ -934,9 +936,11 @@ pub async fn get_symbols(Json(payload): Json<SymbolsRequest>) -> Json<SymbolsRes
     let mut symbols = vec![];
 
     if let Some((cmd, args)) = lsp_cmd {
+        let server_key = format!("{}:{}", lang, project_dir);
         let servers_arc = lsp::get_servers();
         let mut servers = servers_arc.lock().unwrap();
-        if !servers.contains_key(&lang) {
+        if !servers.get(&server_key).map(|c| c.is_alive()).unwrap_or(false) {
+            servers.remove(&server_key);
             // Self-heal: install the LSP server if its binary is missing, so
             // language features work even when setup was skipped/failed.
             let _ = crate::utils::ensure_lsp_installed(&lang);
@@ -956,7 +960,7 @@ pub async fn get_symbols(Json(payload): Json<SymbolsRequest>) -> Json<SymbolsRes
             );
             match lsp::LspClient::new(&final_cmd, &final_args, Some(&root_uri)) {
                 Ok(client) => {
-                    servers.insert(lang.clone(), client);
+                    servers.insert(server_key.clone(), client);
                 }
                 Err(e) => {
                     println!("❌ Failed to start LSP server for {}: {}", lang, e);
@@ -964,7 +968,7 @@ pub async fn get_symbols(Json(payload): Json<SymbolsRequest>) -> Json<SymbolsRes
             }
         }
 
-        if let Some(client) = servers.get_mut(&lang) {
+        if let Some(client) = servers.get_mut(&server_key) {
             if let Some(ref rel_path) = payload.file_path {
                 let dest_path = format!("{}/{}", project_dir, rel_path);
                 if let Some(parent) = std::path::Path::new(&dest_path).parent() {
@@ -981,7 +985,7 @@ pub async fn get_symbols(Json(payload): Json<SymbolsRequest>) -> Json<SymbolsRes
                     println!("❌ LSP get_symbols failed for {}: {}", lang, e);
                     if e.to_string().contains("Broken pipe") {
                         println!("🔌 Connection lost for {}, removing from cache...", lang);
-                        servers.remove(&lang);
+                        servers.remove(&server_key);
                     }
                 }
             }
@@ -1054,9 +1058,11 @@ pub async fn get_definition(Json(payload): Json<DefinitionRequest>) -> Json<Defi
     let mut locations = vec![];
 
     if let Some((cmd, args)) = lsp_cmd {
+        let server_key = format!("{}:{}", lang, project_dir);
         let servers_arc = lsp::get_servers();
         let mut servers = servers_arc.lock().unwrap();
-        if !servers.contains_key(&lang) {
+        if !servers.get(&server_key).map(|c| c.is_alive()).unwrap_or(false) {
+            servers.remove(&server_key);
             // Self-heal: install the LSP server if its binary is missing, so
             // language features work even when setup was skipped/failed.
             let _ = crate::utils::ensure_lsp_installed(&lang);
@@ -1076,7 +1082,7 @@ pub async fn get_definition(Json(payload): Json<DefinitionRequest>) -> Json<Defi
             );
             match lsp::LspClient::new(&final_cmd, &final_args, Some(&root_uri)) {
                 Ok(client) => {
-                    servers.insert(lang.clone(), client);
+                    servers.insert(server_key.clone(), client);
                 }
                 Err(e) => {
                     println!("❌ Failed to start LSP server for {}: {}", lang, e);
@@ -1084,7 +1090,7 @@ pub async fn get_definition(Json(payload): Json<DefinitionRequest>) -> Json<Defi
             }
         }
 
-        if let Some(client) = servers.get_mut(&lang) {
+        if let Some(client) = servers.get_mut(&server_key) {
             // Write the current code to disk so LSP picks it up
             if let Some(ref rel_path) = payload.file_path {
                 let dest_path = format!("{}/{}", project_dir, rel_path);
@@ -1107,7 +1113,7 @@ pub async fn get_definition(Json(payload): Json<DefinitionRequest>) -> Json<Defi
                 Err(e) => {
                     println!("❌ LSP get_definition failed for {}: {}", lang, e);
                     if e.to_string().contains("Broken pipe") {
-                        servers.remove(&lang);
+                        servers.remove(&server_key);
                     }
                 }
             }
@@ -1176,9 +1182,11 @@ pub async fn get_references(Json(payload): Json<ReferencesRequest>) -> Json<Refe
     let mut locations = vec![];
 
     if let Some((cmd, args)) = lsp_cmd {
+        let server_key = format!("{}:{}", lang, project_dir);
         let servers_arc = lsp::get_servers();
         let mut servers = servers_arc.lock().unwrap();
-        if !servers.contains_key(&lang) {
+        if !servers.get(&server_key).map(|c| c.is_alive()).unwrap_or(false) {
+            servers.remove(&server_key);
             // Self-heal: install the LSP server if its binary is missing, so
             // language features work even when setup was skipped/failed.
             let _ = crate::utils::ensure_lsp_installed(&lang);
@@ -1198,7 +1206,7 @@ pub async fn get_references(Json(payload): Json<ReferencesRequest>) -> Json<Refe
             );
             match lsp::LspClient::new(&final_cmd, &final_args, Some(&root_uri)) {
                 Ok(client) => {
-                    servers.insert(lang.clone(), client);
+                    servers.insert(server_key.clone(), client);
                 }
                 Err(e) => {
                     println!("❌ Failed to start LSP server for {}: {}", lang, e);
@@ -1206,7 +1214,7 @@ pub async fn get_references(Json(payload): Json<ReferencesRequest>) -> Json<Refe
             }
         }
 
-        if let Some(client) = servers.get_mut(&lang) {
+        if let Some(client) = servers.get_mut(&server_key) {
             // Write the current code to disk so LSP picks it up
             if let Some(ref rel_path) = payload.file_path {
                 let dest_path = format!("{}/{}", project_dir, rel_path);
@@ -1229,7 +1237,7 @@ pub async fn get_references(Json(payload): Json<ReferencesRequest>) -> Json<Refe
                 Err(e) => {
                     println!("❌ LSP get_references failed for {}: {}", lang, e);
                     if e.to_string().contains("Broken pipe") {
-                        servers.remove(&lang);
+                        servers.remove(&server_key);
                     }
                 }
             }
@@ -1302,10 +1310,12 @@ pub async fn get_hover(Json(payload): Json<HoverRequest>) -> Json<HoverResponse>
     let mut error = String::new();
 
     if let Some((cmd, args)) = lsp_cmd {
+        let server_key = format!("{}:{}", lang, project_dir);
         let servers_arc = lsp::get_servers();
         let mut servers = servers_arc.lock().unwrap();
 
-        if !servers.contains_key(&lang) {
+        if !servers.get(&server_key).map(|c| c.is_alive()).unwrap_or(false) {
+            servers.remove(&server_key);
             // Self-heal: install the LSP server if its binary is missing, so
             // language features work even when setup was skipped/failed.
             let _ = crate::utils::ensure_lsp_installed(&lang);
@@ -1325,7 +1335,7 @@ pub async fn get_hover(Json(payload): Json<HoverRequest>) -> Json<HoverResponse>
             );
             match lsp::LspClient::new(&final_cmd, &final_args, Some(&root_uri)) {
                 Ok(client) => {
-                    servers.insert(lang.clone(), client);
+                    servers.insert(server_key.clone(), client);
                 }
                 Err(e) => {
                     println!("❌ Failed to start LSP server for {}: {}", lang, e);
@@ -1334,7 +1344,7 @@ pub async fn get_hover(Json(payload): Json<HoverRequest>) -> Json<HoverResponse>
             }
         }
 
-        if let Some(client) = servers.get_mut(&lang) {
+        if let Some(client) = servers.get_mut(&server_key) {
             if !is_absolute {
                 let dest_path = format!("{}/{}", project_dir, payload.file_path);
                 if let Some(parent) = std::path::Path::new(&dest_path).parent() {
@@ -1357,7 +1367,7 @@ pub async fn get_hover(Json(payload): Json<HoverRequest>) -> Json<HoverResponse>
                     println!("❌ LSP get_hover failed for {}: {}", lang, e);
                     error = e.to_string();
                     if e.to_string().contains("Broken pipe") {
-                        servers.remove(&lang);
+                        servers.remove(&server_key);
                     }
                 }
             }

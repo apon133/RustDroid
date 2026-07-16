@@ -20,17 +20,30 @@ pub fn ContextMenu(
                     let win_height = window.inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(800.0);
 
                     // Approximate size of our context menu
-                    let menu_width = 220.0;
-                    let menu_height = 200.0;
+                    let is_mobile = win_width <= 768.0;
+                    let menu_width = if is_mobile { 240.0 } else { 220.0 };
+                    let menu_height = if is_mobile { 230.0 } else { 200.0 };
 
                     let mut x = coords.0;
                     let mut y = coords.1;
 
-                    if x + menu_width > win_width {
-                        x = (win_width - menu_width - 10.0).max(10.0);
-                    }
-                    if y + menu_height > win_height {
-                        y = (win_height - menu_height - 10.0).max(10.0);
+                    if is_mobile {
+                        // Offset from the touch point to avoid finger coverage and accidental taps
+                        // Try to position above the touch point first
+                        if y - menu_height - 20.0 > 10.0 {
+                            y = y - menu_height - 20.0;
+                        } else {
+                            y = y + 20.0;
+                        }
+                        // Center horizontally relative to the touch point, but clamp inside window
+                        x = (x - menu_width / 2.0).max(10.0).min(win_width - menu_width - 10.0);
+                    } else {
+                        if x + menu_width > win_width {
+                            x = (win_width - menu_width - 10.0).max(10.0);
+                        }
+                        if y + menu_height > win_height {
+                            y = (win_height - menu_height - 10.0).max(10.0);
+                        }
                     }
                     (x, y)
                 } else {

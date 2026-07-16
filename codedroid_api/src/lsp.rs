@@ -57,7 +57,7 @@ pub fn get_servers() -> Arc<Mutex<HashMap<String, LspClient>>> {
 /// the first completion/diagnostics pass after a project opens blocks on a full
 /// build, which takes far longer than the default ~5s timeout.
 pub fn is_slow_indexing_lang(lang: &str) -> bool {
-    matches!(lang.to_lowercase().as_str(), "swift" | "kotlin" | "csharp")
+    matches!(lang.to_lowercase().as_str(), "swift" | "kotlin" | "csharp" | "dart")
 }
 
 /// Languages whose LSP server uses LSP 3.17 pull-based diagnostics
@@ -81,6 +81,7 @@ pub struct LspClient {
     file_versions: HashMap<String, i32>,
     diagnostics: Arc<Mutex<HashMap<String, Vec<Diagnostic>>>>,
     diagnostics_version: Arc<Mutex<HashMap<String, usize>>>,
+    child: Arc<Mutex<std::process::Child>>,
 }
 
 impl LspClient {
@@ -224,11 +225,12 @@ impl LspClient {
 
         let stdin = Arc::new(Mutex::new(child.stdin.take().unwrap()));
         let stdout = child.stdout.take().unwrap();
+        let stderr = child.stderr.take().unwrap();
+        let child_arc = Arc::new(Mutex::new(child));
 
         let responses = Arc::new(Mutex::new(HashMap::new()));
         let diagnostics = Arc::new(Mutex::new(HashMap::new()));
         let diagnostics_version = Arc::new(Mutex::new(HashMap::new()));
-        let stderr = child.stderr.take().unwrap();
         let lang_name = cmd.to_string();
         thread::spawn(move || {
             let mut reader = std::io::BufReader::new(stderr);
@@ -372,6 +374,7 @@ impl LspClient {
             file_versions: HashMap::new(),
             diagnostics,
             diagnostics_version,
+            child: child_arc,
         };
 
         let init_options =
@@ -975,6 +978,22 @@ impl LspClient {
             .get(file_uri)
             .cloned()
             .unwrap_or(0)
+    }
+
+    pub fn is_alive(&self) -> bool {
+        if let Ok(mut child) = self.child.lock() {
+            matches!(child.try_wait(), Ok(None))
+        } else {
+            false
+        }
+    }
+}
+
+impl Drop for LspClient {
+    fn drop(&mut self) {
+        if let Ok(mut child) = self.child.lock() {
+            let _ = child.kill();
+        }
     }
 }
 

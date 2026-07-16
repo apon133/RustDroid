@@ -70,11 +70,54 @@ pub fn SuggestionsOverlay(
                 let coords = cursor_coords.get();
                 let selected = selected_idx.get();
                 let current_item = items.get(selected).cloned();
+                
+                let (adjusted_x, adjusted_y) = {
+                    if let Some(window) = web_sys::window() {
+                        let win_width = window.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1000.0);
+                        let win_height = window.inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(800.0);
+
+                        let is_mobile = win_width <= 768.0;
+
+                        // Approximate height of the suggestions popup
+                        let popup_height = 220.0;
+                        
+                        let mut x = coords.0;
+                        let mut y = coords.1;
+
+                        // On mobile, the keyboard might occupy the bottom half of the screen
+                        // So we want to make sure the popup does not get hidden under the keyboard.
+                        // Safe threshold of win_height - 250px for keyboard/bottom panel.
+                        let max_safe_y = if is_mobile { win_height - 250.0 } else { win_height - popup_height - 10.0 };
+
+                        if y > max_safe_y {
+                            // Place ABOVE the cursor (line height is roughly 24px)
+                            y = (y - popup_height - 24.0).max(10.0);
+                        } else {
+                            // Place BELOW the cursor (24px offset for line height)
+                            y = y + 24.0;
+                        }
+
+                        if is_mobile {
+                            // Center or place with 4vw margin
+                            x = (win_width * 0.04).max(10.0);
+                        } else {
+                            let popup_width = 360.0;
+                            if x + popup_width > win_width {
+                                x = (win_width - popup_width - 10.0).max(10.0);
+                            }
+                        }
+
+                        (x, y)
+                    } else {
+                        (coords.0, coords.1 + 24.0)
+                    }
+                };
+
                 view! {
                     <div
                         class="suggestions-floating"
                         on:mousedown=move |e: web_sys::MouseEvent| { e.prevent_default(); }
-                        style=format!("left:{}px; top:{}px", coords.0, coords.1)
+                        style=format!("left:{}px; top:{}px", adjusted_x, adjusted_y)
                     >
                         <div class="suggestions-list-container">
                             {move || suggestions.get().into_iter().enumerate().map(|(i, s)| {
