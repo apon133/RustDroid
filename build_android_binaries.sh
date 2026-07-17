@@ -10,7 +10,8 @@ NC='\033[0m' # No Color
 # Directories
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 API_DIR="$SCRIPT_DIR/codedroid_api"
-BIN_DEPLOY_DIR="$SCRIPT_DIR/bin"
+AARCH64_DEPLOY_DIR="$SCRIPT_DIR/apps/flutter_android/assets/linux/aarch64"
+X86_64_DEPLOY_DIR="$SCRIPT_DIR/apps/flutter_android/assets/linux/x86_64"
 
 echo -e "${BLUE}==================================================${NC}"
 echo -e "${GREEN}🚀 CodeDroid Android/Linux Cross-Compilation Tool${NC}"
@@ -47,11 +48,12 @@ else
 fi
 
 # 4. Copy to Deploy Directory
-echo -e "\n${BLUE}[4/4] Deploying binaries to bin/ directory...${NC}"
-mkdir -p "$BIN_DEPLOY_DIR"
+echo -e "\n${BLUE}[4/4] Deploying binaries to assets/linux/ directories...${NC}"
+mkdir -p "$AARCH64_DEPLOY_DIR"
+mkdir -p "$X86_64_DEPLOY_DIR"
 
-cp "$AARCH64_BIN" "$BIN_DEPLOY_DIR/codedroid-api-aarch64"
-cp "$X86_64_BIN" "$BIN_DEPLOY_DIR/codedroid-api-x86_64"
+cp "$AARCH64_BIN" "$AARCH64_DEPLOY_DIR/codedroid_api"
+cp "$X86_64_BIN" "$X86_64_DEPLOY_DIR/codedroid_api"
 
-echo -e "\n${GREEN}✅ Success! Android/Linux binaries compiled, stripped, and deployed to bin/ directory.${NC}"
+echo -e "\n${GREEN}✅ Success! Android/Linux binaries compiled, stripped, and deployed to assets/linux/ directories.${NC}"
 echo -e "${BLUE}==================================================${NC}"
