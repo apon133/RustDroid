@@ -138,6 +138,7 @@ pub struct TerminalOutputRequest {
 pub struct TerminalOutputResponse {
     pub output: String,
     pub is_alive: bool,
+    pub is_running: bool,
 }
 
 pub async fn get_terminal_output(
@@ -148,6 +149,7 @@ pub async fn get_terminal_output(
 
     let mut output = String::new();
     let mut is_alive = false;
+    let mut is_running = false;
 
     if let Some(session) = sessions.get_mut(&payload.session_id) {
         session.last_activity = Instant::now();
@@ -161,10 +163,33 @@ pub async fn get_terminal_output(
         );
         if let Ok(None) = status {
             is_alive = true;
+            
+            // Check if the shell process has child processes (a command is running)
+            let pid = session.child.lock().unwrap().id();
+            #[cfg(windows)]
+            {
+                is_running = false;
+            }
+            #[cfg(not(windows))]
+            {
+                if let Ok(pgrep_status) = Command::new("pgrep")
+                    .arg("-P")
+                    .arg(pid.to_string())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                {
+                    is_running = pgrep_status.success();
+                }
+            }
         }
     }
 
-    Json(TerminalOutputResponse { output, is_alive })
+    Json(TerminalOutputResponse {
+        output,
+        is_alive,
+        is_running,
+    })
 }
 
 #[derive(Deserialize)]

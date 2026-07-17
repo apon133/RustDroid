@@ -5,6 +5,7 @@ use web_sys::{Event, MouseEvent};
 
 // ─── Language & Framework data ────────────────────────────────────────────
 pub const LANGUAGES: &[(&str, &str)] = &[
+    ("blank", "Blank Project"),
     ("rust", "Rust"),
     ("go", "Go"),
     ("dart", "Dart"),
@@ -44,7 +45,7 @@ pub fn NewProjectModal(
     on_cancel: Callback<()>,
 ) -> impl IntoView {
     let name = RwSignal::new(String::new());
-    let lang = RwSignal::new("rust".to_string());
+    let lang = RwSignal::new("blank".to_string());
     let framework = RwSignal::new("vanilla".to_string());
     let active_tab = RwSignal::new(0usize); // 0 = Language, 1 = Web Framework, 2 = Git Clone
     let clone_url = RwSignal::new(String::new());

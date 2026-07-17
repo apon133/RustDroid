@@ -1661,6 +1661,13 @@ pub async fn create_project(
     let name = &payload.name;
 
     match lang.as_str() {
+        "blank" => {
+            let _ = fs::create_dir_all(&project_dir);
+            let _ = fs::write(
+                project_path.join("README.md"),
+                format!("# {}\n\nBlank project.\n", name),
+            );
+        }
         "rust" => {
             let _ = fs::create_dir_all(&project_dir);
             let _ = run_command_in_dir("cargo", &["init", "--bin"], &project_dir);

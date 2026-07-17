@@ -1166,6 +1166,18 @@ body {
   background: var(--bg);
 }
 
+.terminal-input-hidden {
+  position: absolute !important;
+  opacity: 0 !important;
+  left: -9999px !important;
+  width: 10px !important;
+  height: 10px !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+}
+
 .terminal-prompt {
   color: #34d399;
   font-weight: 600;
@@ -4915,6 +4927,11 @@ body.dragging-panel iframe {
 .terminal-prompt { color: #0f0; font-family: monospace; font-weight: 700; font-size: 14px; }
 .terminal-input { flex: 1; background: transparent; border: none; outline: none; color: #d0d0d0; font-family: monospace; font-size: 14px; }
 .terminal-keys { display: flex; gap: 6px; overflow-x: auto; padding: 6px 8px; background: #1c1c1c; }
+@media (min-width: 769px) {
+  .terminal-keys {
+    display: none !important;
+  }
+}
 .term-key { background: #2c2c2c; color: #fff; border: none; border-radius: 4px; padding: 8px 10px; font-size: 11px; font-family: monospace; font-weight: 700; cursor: pointer; white-space: nowrap; }
 
 /* ── Logs ── */

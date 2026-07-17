@@ -288,7 +288,31 @@ fn resolve_terminal_command(project_dir: &str, lang: &str, file_path: Option<&st
 
     if let Some(fp) = file_path {
         let escaped_fp = crate::utils::escape_shell_arg(fp);
-        match lang {
+        let effective_lang = if lang == "blank" {
+            match fp.rsplit('.').next().unwrap_or("").to_lowercase().as_str() {
+                "rs" => "rust",
+                "go" => "go",
+                "py" => "python",
+                "rb" => "ruby",
+                "c" => "c",
+                "cpp" | "cc" => "cpp",
+                "kt" => "kotlin",
+                "js" => "javascript",
+                "ts" | "tsx" => "typescript",
+                "dart" => "dart",
+                "scala" => "scala",
+                "hs" => "haskell",
+                "swift" => "swift",
+                "sh" => "bash",
+                "zig" => "zig",
+                "nim" => "nim",
+                "php" => "php",
+                _ => lang,
+            }
+        } else {
+            lang
+        };
+        match effective_lang {
             "rust" if fp.ends_with(".rs") => {
                 let bin = fp.trim_end_matches(".rs");
                 let escaped_bin = crate::utils::escape_shell_arg(bin);

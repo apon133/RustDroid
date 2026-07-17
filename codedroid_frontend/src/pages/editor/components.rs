@@ -872,6 +872,15 @@ pub fn BottomPanel(
         }
     });
 
+    let send_raw = move |seq: String| {
+        if let Some(sid) = terminal_session_id.get_untracked() {
+            let sid = sid.clone();
+            spawn_local(async move {
+                let _ = crate::api::send_terminal_input_api(&sid, &seq).await;
+            });
+        }
+    };
+
     // Polling logic closure
     let start_polling = move |session_id: String| {
         let session_id_clone = session_id.clone();
@@ -885,8 +894,9 @@ pub fn BottomPanel(
             let mut alive = true;
             while alive {
                 gloo_timers::future::TimeoutFuture::new(150).await;
-                if let Ok((new_output, is_alive)) = crate::api::poll_terminal_output_api(&session_id_clone).await {
+                if let Ok((new_output, is_alive, is_running)) = crate::api::poll_terminal_output_api(&session_id_clone).await {
                     alive = is_alive;
+                    is_running_clone.set(is_running);
                     if !new_output.is_empty() {
                         let mut clean_output = new_output.clone();
                         let mut ended = false;
@@ -1486,47 +1496,99 @@ pub fn BottomPanel(
         }
     });
 
-    let on_keydown = move |e: web_sys::KeyboardEvent| {
-        let key = e.key();
-        if key == "c" && e.ctrl_key() {
-            if terminal_session_id.get_untracked().is_some() {
-                e.prevent_default();
-                stop_command();
-            }
-        } else if key == "Enter" {
-            let cmd = command_input.get_untracked();
-            submit_cmd_fn(cmd);
-        } else if key == "ArrowUp" {
-            e.prevent_default();
-            let hist = terminal_history.get_untracked();
-            if !hist.is_empty() {
-                let next_idx = match history_index.get_untracked() {
-                    None => hist.len() - 1,
-                    Some(idx) => {
-                        if idx > 0 {
-                            idx - 1
-                        } else {
-                            0
-                        }
+    let on_keydown = {
+        let send_raw = send_raw.clone();
+        let command_input = command_input.clone();
+        let is_running = is_running.clone();
+        let stop_command = stop_command.clone();
+        let submit_cmd_fn = submit_cmd_fn.clone();
+        let terminal_session_id = terminal_session_id.clone();
+        let terminal_history = terminal_history.clone();
+        let history_index = history_index.clone();
+        move |e: web_sys::KeyboardEvent| {
+            let key = e.key();
+            if is_running.get() {
+                let mut handled = true;
+                let seq = match key.as_str() {
+                    "Enter" => "\r".to_string(),
+                    "Backspace" => "\x7f".to_string(),
+                    "Tab" => "\t".to_string(),
+                    "Escape" => "\x1b".to_string(),
+                    "ArrowUp" => "\x1b[A".to_string(),
+                    "ArrowDown" => "\x1b[B".to_string(),
+                    "ArrowLeft" => "\x1b[D".to_string(),
+                    "ArrowRight" => "\x1b[C".to_string(),
+                    "c" if e.ctrl_key() => "\x03".to_string(),
+                    "d" if e.ctrl_key() => "\x04".to_string(),
+                    "z" if e.ctrl_key() => "\x1a".to_string(),
+                    _ => {
+                        handled = false;
+                        "".to_string()
                     }
                 };
-                history_index.set(Some(next_idx));
-                command_input.set(hist[next_idx].clone());
-            }
-        } else if key == "ArrowDown" {
-            e.prevent_default();
-            let hist = terminal_history.get_untracked();
-            if !hist.is_empty() {
-                if let Some(idx) = history_index.get_untracked() {
-                    if idx + 1 < hist.len() {
-                        let next_idx = idx + 1;
+                if handled {
+                    e.prevent_default();
+                    send_raw(seq);
+                }
+            } else {
+                if key == "c" && e.ctrl_key() {
+                    if terminal_session_id.get_untracked().is_some() {
+                        e.prevent_default();
+                        stop_command();
+                    }
+                } else if key == "Enter" {
+                    let cmd = command_input.get_untracked();
+                    submit_cmd_fn(cmd);
+                } else if key == "ArrowUp" {
+                    e.prevent_default();
+                    let hist = terminal_history.get_untracked();
+                    if !hist.is_empty() {
+                        let next_idx = match history_index.get_untracked() {
+                            None => hist.len() - 1,
+                            Some(idx) => {
+                                if idx > 0 {
+                                    idx - 1
+                                } else {
+                                    0
+                                }
+                            }
+                        };
                         history_index.set(Some(next_idx));
                         command_input.set(hist[next_idx].clone());
-                    } else {
-                        history_index.set(None);
-                        command_input.set(String::new());
+                    }
+                } else if key == "ArrowDown" {
+                    e.prevent_default();
+                    let hist = terminal_history.get_untracked();
+                    if !hist.is_empty() {
+                        if let Some(idx) = history_index.get_untracked() {
+                            if idx + 1 < hist.len() {
+                                let next_idx = idx + 1;
+                                history_index.set(Some(next_idx));
+                                command_input.set(hist[next_idx].clone());
+                            } else {
+                                history_index.set(None);
+                                command_input.set(String::new());
+                            }
+                        }
                     }
                 }
+            }
+        }
+    };
+
+    let on_input_fn = {
+        let send_raw = send_raw.clone();
+        let command_input = command_input.clone();
+        let is_running = is_running.clone();
+        move |e: web_sys::Event| {
+            let val = event_target_value(&e);
+            if is_running.get() {
+                if !val.is_empty() {
+                    send_raw(val);
+                    command_input.set(String::new());
+                }
+            } else {
+                command_input.set(val);
             }
         }
     };
@@ -1873,7 +1935,7 @@ pub fn BottomPanel(
                                     </button>
                                     <button class="terminal-toolbar-btn" on:click=move |_| {
                                         let w = web_sys::window().unwrap();
-                                        let _ = w.navigator().clipboard().write_text(&output.get_untracked());
+                                        let _ = w.navigator().clipboard().write_text(&render_ansi(&output.get_untracked()));
                                         show_snack.run("Output copied!".to_string());
                                     } title="Copy Output">
                                         <LucideIcon name="copy" size="14" />
@@ -1899,49 +1961,56 @@ pub fn BottomPanel(
                                 </div>
                             </div>
                             
-                            <div class="terminal-output-area" node_ref=output_area_ref>
-                                {move || output.get()}
+                            <div class="terminal-output-area" node_ref=output_area_ref on:click=move |_| {
+                                if let Some(input) = input_ref.get() {
+                                    let _ = input.focus();
+                                }
+                            }>
+                                {move || render_ansi(&output.get())}
                             </div>
                             
-
-                            
-                            <div class="terminal-input-line">
-                                <span class="terminal-prompt">
-                                    {move || {
-                                        let list = sessions.get();
-                                        let idx = active_idx.get();
-                                        if idx < list.len() {
-                                            if let Some(ref path) = list[idx].path {
-                                                let clean_path = if path.starts_with("/Codedroid_Projects/") {
-                                                    &path["/Codedroid_Projects/".len()..]
-                                                } else if path.starts_with("/Codedroid_Projects") {
-                                                    &path["/Codedroid_Projects".len()..]
-                                                } else {
-                                                    path.as_str()
-                                                };
-                                                if clean_path.is_empty() {
-                                                    format!("{} $", project_name.get())
-                                                } else {
-                                                    format!("{} $", clean_path)
-                                                }
-                                            } else {
-                                                format!("{} $", project_name.get())
-                                            }
-                                        } else {
-                                            format!("{} $", project_name.get())
-                                        }
-                                    }}
-                                </span>
-                                <input
-                                    type="text"
-                                    class="terminal-input"
-                                    node_ref=input_ref
-                                    prop:value=move || command_input.get()
-                                    on:input=move |e| command_input.set(event_target_value(&e))
-                                    on:keydown=on_keydown
-                                    placeholder="Type command or input..."
-                                />
-                            </div>
+                             <div class=move || if is_running.get() { "terminal-input-line terminal-input-hidden" } else { "terminal-input-line" }>
+                                 {move || {
+                                     if !is_running.get() {
+                                         let prompt_val = {
+                                             let list = sessions.get();
+                                             let idx = active_idx.get();
+                                             if idx < list.len() {
+                                                 if let Some(ref path) = list[idx].path {
+                                                     let clean_path = if path.starts_with("/Codedroid_Projects/") {
+                                                         &path["/Codedroid_Projects/".len()..]
+                                                     } else if path.starts_with("/Codedroid_Projects") {
+                                                         &path["/Codedroid_Projects".len()..]
+                                                     } else {
+                                                         path.as_str()
+                                                     };
+                                                     if clean_path.is_empty() {
+                                                         format!("{} $", project_name.get())
+                                                     } else {
+                                                         format!("{} $", clean_path)
+                                                     }
+                                                 } else {
+                                                     format!("{} $", project_name.get())
+                                                 }
+                                             } else {
+                                                 format!("{} $", project_name.get())
+                                             }
+                                         };
+                                         view! { <span class="terminal-prompt">{prompt_val}</span> }.into_any()
+                                     } else {
+                                         view! {}.into_any()
+                                     }
+                                 }}
+                                 <input
+                                     type="text"
+                                     class="terminal-input"
+                                     node_ref=input_ref
+                                     prop:value=move || command_input.get()
+                                     on:input=on_input_fn
+                                     on:keydown=on_keydown
+                                     placeholder=move || if is_running.get() { "Type to input to terminal..." } else { "Type command or input..." }
+                                 />
+                             </div>
                         </div>
                     }.into_any()
                 }
@@ -1992,4 +2061,186 @@ pub fn DependencyModal(
             </div>
         })}
     }
+}
+
+
+
+fn render_ansi(input: &str) -> String {
+    let mut lines: Vec<String> = vec![String::new()];
+    let mut cursor_x = 0;
+    let mut cursor_y = 0;
+
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\r' => {
+                cursor_x = 0;
+            }
+            '\n' => {
+                cursor_y += 1;
+                if cursor_y >= lines.len() {
+                    lines.push(String::new());
+                }
+                cursor_x = 0;
+            }
+            '\u{07}' => {} // Bell - ignore
+            '\u{08}' => { // Backspace
+                if cursor_x > 0 {
+                    cursor_x -= 1;
+                }
+            }
+            '\u{1b}' => {
+                if let Some(&'[') = chars.peek() {
+                    let _ = chars.next(); // consume '['
+                    
+                    let mut params = String::new();
+                    while let Some(&next_c) = chars.peek() {
+                        if next_c.is_digit(10) || next_c == ';' || next_c == '?' {
+                            params.push(chars.next().unwrap());
+                        } else {
+                            break;
+                        }
+                    }
+                    
+                    if let Some(cmd) = chars.next() {
+                        match cmd {
+                            'A' => {
+                                let n = params.parse::<usize>().unwrap_or(1);
+                                if cursor_y >= n {
+                                    cursor_y -= n;
+                                } else {
+                                    cursor_y = 0;
+                                }
+                            }
+                            'B' => {
+                                let n = params.parse::<usize>().unwrap_or(1);
+                                cursor_y += n;
+                                while cursor_y >= lines.len() {
+                                    lines.push(String::new());
+                                }
+                            }
+                            'C' => {
+                                let n = params.parse::<usize>().unwrap_or(1);
+                                cursor_x += n;
+                                let line = &mut lines[cursor_y];
+                                let char_len = line.chars().count();
+                                if cursor_x > char_len {
+                                    line.push_str(&" ".repeat(cursor_x - char_len));
+                                }
+                            }
+                            'D' => {
+                                let n = params.parse::<usize>().unwrap_or(1);
+                                if cursor_x >= n {
+                                    cursor_x -= n;
+                                } else {
+                                    cursor_x = 0;
+                                }
+                            }
+                            'H' | 'f' => {
+                                let parts: Vec<&str> = params.split(';').collect();
+                                let row = parts.get(0).and_then(|s| s.parse::<usize>().ok()).unwrap_or(1);
+                                let col = parts.get(1).and_then(|s| s.parse::<usize>().ok()).unwrap_or(1);
+                                
+                                cursor_y = if row > 0 { row - 1 } else { 0 };
+                                cursor_x = if col > 0 { col - 1 } else { 0 };
+                                
+                                while cursor_y >= lines.len() {
+                                    lines.push(String::new());
+                                }
+                            }
+                            'J' => {
+                                let mode = params.parse::<usize>().unwrap_or(0);
+                                if mode == 2 {
+                                    lines.clear();
+                                    lines.push(String::new());
+                                    cursor_x = 0;
+                                    cursor_y = 0;
+                                } else if mode == 0 {
+                                    if cursor_y < lines.len() {
+                                        lines.truncate(cursor_y + 1);
+                                        if let Some(line) = lines.get_mut(cursor_y) {
+                                            let char_len = line.chars().count();
+                                            if cursor_x < char_len {
+                                                let truncated: String = line.chars().take(cursor_x).collect();
+                                                *line = truncated;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            'K' => {
+                                let mode = params.parse::<usize>().unwrap_or(0);
+                                if cursor_y < lines.len() {
+                                    let line = &mut lines[cursor_y];
+                                    let char_len = line.chars().count();
+                                    if mode == 0 {
+                                        if cursor_x < char_len {
+                                            let truncated: String = line.chars().take(cursor_x).collect();
+                                            *line = truncated;
+                                        }
+                                    } else if mode == 1 {
+                                        if cursor_x < char_len {
+                                            let rest: String = line.chars().skip(cursor_x).collect();
+                                            *line = " ".repeat(cursor_x) + &rest;
+                                        } else {
+                                            *line = " ".repeat(cursor_x);
+                                        }
+                                    } else if mode == 2 {
+                                        line.clear();
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                } else if let Some(cmd) = chars.peek() {
+                    let c_val = *cmd;
+                    if c_val == '(' || c_val == ')' {
+                        let _ = chars.next();
+                        let _ = chars.next();
+                    } else if (0x40..=0x5F).contains(&(c_val as u32)) {
+                        let _ = chars.next();
+                    }
+                }
+            }
+            c_char => {
+                while cursor_y >= lines.len() {
+                    lines.push(String::new());
+                }
+                let line = &mut lines[cursor_y];
+                let char_len = line.chars().count();
+                if cursor_x > char_len {
+                    line.push_str(&" ".repeat(cursor_x - char_len));
+                }
+                
+                if cursor_x == char_len {
+                    line.push(c_char);
+                } else {
+                    let mut new_line = String::with_capacity(line.len());
+                    let mut char_count = 0;
+                    let mut inserted = false;
+                    for old_c in line.chars() {
+                        if char_count == cursor_x {
+                            new_line.push(c_char);
+                            inserted = true;
+                        } else {
+                            new_line.push(old_c);
+                        }
+                        char_count += 1;
+                    }
+                    if !inserted {
+                        new_line.push(c_char);
+                    }
+                    *line = new_line;
+                }
+                cursor_x += 1;
+            }
+        }
+    }
+    
+    while lines.len() > 1 && lines.last().map(|s| s.is_empty()).unwrap_or(false) {
+        lines.pop();
+    }
+    
+    lines.join("\n")
 }

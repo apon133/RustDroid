@@ -629,6 +629,7 @@ struct StartTerminalResponse {
 struct TerminalOutputResponse {
     output: String,
     is_alive: bool,
+    is_running: bool,
 }
 
 #[derive(serde::Deserialize)]
@@ -657,7 +658,7 @@ pub async fn start_terminal_api(project_path: &str) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
-pub async fn poll_terminal_output_api(session_id: &str) -> Result<(String, bool), String> {
+pub async fn poll_terminal_output_api(session_id: &str) -> Result<(String, bool, bool), String> {
     let body = json!({ "session_id": session_id });
     Request::post(&format!("{}/terminal/output", get_api_url()))
         .json(&body)
@@ -667,7 +668,7 @@ pub async fn poll_terminal_output_api(session_id: &str) -> Result<(String, bool)
         .map_err(|e| e.to_string())?
         .json::<TerminalOutputResponse>()
         .await
-        .map(move |r| (r.output, r.is_alive))
+        .map(move |r| (r.output, r.is_alive, r.is_running))
         .map_err(|e| e.to_string())
 }
 
