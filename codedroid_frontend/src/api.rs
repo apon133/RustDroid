@@ -1,12 +1,15 @@
-pub const DEFAULT_API_URL: &str = "http://localhost:3000";
+pub const DEFAULT_API_URL: &str = "http://localhost:3030";
 
 /// Returns the backend API URL — reads from LocalStorage settings if set,
-/// otherwise falls back to DEFAULT_API_URL (localhost:3000).
+/// otherwise falls back to DEFAULT_API_URL (localhost:3030).
 pub fn get_api_url() -> String {
     use gloo_storage::{LocalStorage, Storage};
     if let Ok(settings) = LocalStorage::get::<crate::models::Settings>("codedroid_settings") {
         let url = settings.api_url.trim().to_string();
         if !url.is_empty() {
+            if url == "http://localhost:3000" {
+                return "http://localhost:3030".to_string();
+            }
             return url;
         }
     }

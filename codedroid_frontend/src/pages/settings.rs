@@ -151,7 +151,7 @@ pub fn SettingsPage() -> impl IntoView {
                                 type="url"
                                 class="input"
                                 style="flex:1;font-size:13px"
-                                placeholder="http://localhost:3000"
+                                placeholder="http://localhost:3030"
                                 prop:value=move || settings.get().api_url.clone()
                                 on:input=move |e: Event| {
                                     settings.update(|s| s.api_url = event_target_value(&e));
@@ -187,7 +187,7 @@ pub fn SettingsPage() -> impl IntoView {
                             </button>
                         </div>
                         <div style="font-size:11px;color:var(--text2)">
-                            "Example: " <code style="color:var(--accent)">"http://192.168.1.100:3000"</code>
+                            "Example: " <code style="color:var(--accent)">"http://192.168.1.100:3030"</code>
                             " (Android phone IP on same WiFi)"
                         </div>
                     </div>

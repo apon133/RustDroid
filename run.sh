@@ -38,7 +38,7 @@ if [ "$TARGET_BINARY" == "codedroid-api" ]; then
     chmod +x "$BINARY_PATH"
 fi
 
-echo "📡 Server will start on: http://0.0.0.0:3000"
+echo "📡 Server will start on: http://0.0.0.0:3030"
 echo "--------------------------------------------------"
 
 # Run the binary

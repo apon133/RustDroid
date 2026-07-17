@@ -118,7 +118,7 @@ start_server() {
     echo -e "${BLUE}==================================================${NC}"
     echo -e "${GREEN}      🚀 Starting CodeDroid API Server 🚀         ${NC}"
     echo -e "${BLUE}==================================================${NC}"
-    echo "📡 Server starting on: http://0.0.0.0:3000"
+    echo "📡 Server starting on: http://0.0.0.0:3030"
     echo "💻 Web IDE: Visit https://codedroid.netlify.app and connect!"
     echo -e "${BLUE}--------------------------------------------------${NC}"
     

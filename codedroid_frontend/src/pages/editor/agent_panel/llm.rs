@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use crate::api;
 use crate::models::Settings;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -9,7 +8,7 @@ pub struct ChatMessage {
 }
 
 pub async fn call_llm(
-    project_path: &str,
+    _project_path: &str,
     settings: &Settings,
     messages: Vec<ChatMessage>
 ) -> Result<String, String> {
@@ -63,110 +62,29 @@ pub async fn call_llm(
         })
     };
 
-    let json_str = serde_json::to_string(&body).map_err(|e| format!("Failed to serialize request body: {}", e))?;
-    
-    let temp_filename = ".codedroid_temp_llm.json";
-    let temp_out_filename = ".codedroid_temp_llm_out.json";
-    let temp_status_filename = ".codedroid_temp_llm_status.txt";
-    let temp_err_filename = ".codedroid_temp_llm_err.txt";
+    // ponytail: direct client-side fetch. Ceiling: subject to CORS restrictions on custom self-hosted endpoints. Upgrade path: add a proxy endpoint in codedroid_api backend.
+    let mut req = gloo_net::http::Request::post(&url)
+        .header("Content-Type", "application/json");
 
-    let auth_header = if !settings.ai_api_key.is_empty() {
-        format!("-H \"Authorization: Bearer {}\" ", settings.ai_api_key)
-    } else {
-        "".to_string()
-    };
-
-    // Use heredoc to write the JSON content directly inside the shell,
-    // avoiding the backend sync_file API which has directory creation quirks.
-    let combined_cmd = format!(
-        "cat << 'EOF' > {}\n{}\nEOF\ncurl -s -X POST {} -H \"Content-Type: application/json\" -d @{} \"{}\" > {} 2> {} && echo done > {}",
-        temp_filename,
-        json_str,
-        auth_header,
-        temp_filename,
-        url,
-        temp_out_filename,
-        temp_err_filename,
-        temp_status_filename
-    );
-
-    // Spawn the shell command
-    let cmd_res = api::run_command_api(project_path, &combined_cmd).await;
-
-    let spawn_success = match &cmd_res {
-        Ok(resp) => resp.success,
-        Err(_) => false,
-    };
-
-    let mut response_content = None;
-    let mut poll_error = None;
-
-    if spawn_success {
-        let mut attempts = 0;
-        let max_attempts = 100; // 100 * 500ms = 50 seconds max wait
-        let mut completed = false;
-
-        let check_cmd = format!("cat {} 2>/dev/null || type {} 2>nul", temp_status_filename, temp_status_filename);
-
-        while attempts < max_attempts {
-            gloo_timers::future::TimeoutFuture::new(500).await;
-            attempts += 1;
-
-            if let Ok(resp) = api::run_command_api(project_path, &check_cmd).await {
-                if resp.success && resp.output.trim() == "done" {
-                    completed = true;
-                    break;
-                }
-            }
-        }
-
-        if completed {
-            let read_out_cmd = format!("cat {} 2>/dev/null || type {} 2>nul", temp_out_filename, temp_out_filename);
-            match api::run_command_api(project_path, &read_out_cmd).await {
-                Ok(resp) => {
-                    if resp.success {
-                        response_content = Some(resp.output);
-                    } else {
-                        poll_error = Some(format!("Failed to read LLM response: {}", resp.error));
-                    }
-                }
-                Err(e) => {
-                    poll_error = Some(format!("Failed to read LLM response: {}", e));
-                }
-            }
-        } else {
-            let read_err_cmd = format!("cat {} 2>/dev/null || type {} 2>nul", temp_err_filename, temp_err_filename);
-            let mut err_msg = "LLM request timed out after 50 seconds.".to_string();
-            if let Ok(resp) = api::run_command_api(project_path, &read_err_cmd).await {
-                if resp.success && !resp.output.trim().is_empty() {
-                    err_msg = format!("LLM request failed: {}", resp.output.trim());
-                }
-            }
-            poll_error = Some(err_msg);
-        }
-    } else {
-        poll_error = Some(match cmd_res {
-            Ok(resp) => format!("Failed to spawn curl: {}. Stderr: {}", resp.output, resp.error),
-            Err(e) => format!("Failed to spawn curl: {}", e),
-        });
+    if !settings.ai_api_key.is_empty() {
+        req = req.header("Authorization", &format!("Bearer {}", settings.ai_api_key));
     }
 
-    // Clean up temporary files using shell commands
-    let cleanup_cmd = format!(
-        "rm -f {} {} {} {} 2>/dev/null || del /f /q {} {} {} {} 2>nul",
-        temp_filename, temp_out_filename, temp_err_filename, temp_status_filename,
-        temp_filename, temp_out_filename, temp_err_filename, temp_status_filename
-    );
-    let _ = api::run_command_api(project_path, &cleanup_cmd).await;
+    let resp = req.json(&body)
+        .map_err(|e| format!("Failed to serialize request body: {}", e))?
+        .send()
+        .await
+        .map_err(|e| format!("Network error calling LLM API: {}", e))?;
 
-    if let Some(err) = poll_error {
-        return Err(err);
+    if !resp.ok() {
+        let err_text = resp.text().await.unwrap_or_default();
+        return Err(format!("LLM API returned status {}: {}", resp.status(), err_text));
     }
 
-    let stdout_text = response_content.unwrap_or_default();
+    let stdout_text = resp.text().await.map_err(|e| format!("Failed to read response: {}", e))?;
     let stdout_text = stdout_text.trim();
     if stdout_text.is_empty() {
-        return Err("Local LLM server returned empty response".to_string());
+        return Err("LLM server returned empty response".to_string());
     }
 
     let json_val: serde_json::Value = serde_json::from_str(stdout_text)
