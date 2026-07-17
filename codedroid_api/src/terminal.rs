@@ -21,6 +21,46 @@ fn get_sessions() -> &'static Arc<Mutex<HashMap<String, TerminalSession>>> {
     TERMINAL_SESSIONS.get_or_init(|| Arc::new(Mutex::new(HashMap::new())))
 }
 
+fn kill_child_processes(pid: u32) {
+    #[cfg(windows)]
+    {
+        let _ = Command::new("taskkill")
+            .args(["/F", "/T", "/PID", &pid.to_string()])
+            .status();
+    }
+    #[cfg(not(windows))]
+    {
+        if let Ok(output) = Command::new("pgrep").arg("-P").arg(pid.to_string()).output() {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            for line in stdout.lines() {
+                if let Ok(child_pid) = line.trim().parse::<u32>() {
+                    kill_child_processes(child_pid);
+                    let _ = Command::new("kill").args(["-INT", &child_pid.to_string()]).status();
+                    thread::sleep(Duration::from_millis(50));
+                    let _ = Command::new("kill").args(["-KILL", &child_pid.to_string()]).status();
+                }
+            }
+        }
+    }
+}
+
+fn kill_shell_children(shell_pid: u32) {
+    #[cfg(not(windows))]
+    {
+        if let Ok(output) = Command::new("pgrep").arg("-P").arg(shell_pid.to_string()).output() {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            for line in stdout.lines() {
+                if let Ok(child_pid) = line.trim().parse::<u32>() {
+                    kill_child_processes(child_pid);
+                    let _ = Command::new("kill").args(["-INT", &child_pid.to_string()]).status();
+                    thread::sleep(Duration::from_millis(50));
+                    let _ = Command::new("kill").args(["-KILL", &child_pid.to_string()]).status();
+                }
+            }
+        }
+    }
+}
+
 fn cleanup_inactive_sessions(sessions: &mut HashMap<String, TerminalSession>) {
     let now = Instant::now();
     sessions.retain(|_id, session| {
@@ -31,6 +71,8 @@ fn cleanup_inactive_sessions(sessions: &mut HashMap<String, TerminalSession>) {
         let is_recent = now.duration_since(session.last_activity) < Duration::from_secs(300);
 
         if !is_alive || !is_recent {
+            let pid = session.child.lock().unwrap().id();
+            kill_shell_children(pid);
             let _ = session.child.lock().unwrap().kill();
             false
         } else {
@@ -215,6 +257,12 @@ pub async fn send_terminal_input(
 
     if let Some(session) = sessions.get_mut(&payload.session_id) {
         session.last_activity = Instant::now();
+        
+        if payload.input.contains('\x03') {
+            let pid = session.child.lock().unwrap().id();
+            kill_shell_children(pid);
+        }
+
         match session.stdin.write_all(payload.input.as_bytes()) {
             Ok(_) => {
                 let _ = session.stdin.flush();
@@ -247,6 +295,8 @@ pub async fn stop_terminal(Json(payload): Json<StopTerminalRequest>) -> Json<Sto
 
     let mut success = false;
     if let Some(session) = sessions.remove(&payload.session_id) {
+        let pid = session.child.lock().unwrap().id();
+        kill_shell_children(pid);
         let _ = session.child.lock().unwrap().kill();
         success = true;
     }
