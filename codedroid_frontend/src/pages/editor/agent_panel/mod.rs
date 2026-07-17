@@ -31,10 +31,10 @@ To interact with the project, you must use one of the following tools by outputt
 
 Available Tools:
 
-1. Read a File (with optional line ranges to save tokens):
+1. Read a File:
+To save tokens, you must ONLY read the relevant parts/functions of the file using start_line and end_line parameters:
 <read_file path="relative/path/to/file" start_line="10" end_line="50" />
-Or read the entire file using:
-<read_file>relative/path/to/file</read_file>
+NEVER read the entire file if it has more than 100 lines. Reading whole large files wastes tokens and is strictly prohibited.
 
 2. Propose Code Change (Diff) for an existing file:
 To make edits to existing files, you MUST propose changes by replacing specific blocks of code. Use one or more SEARCH/REPLACE blocks inside `<propose_diff>`. This is highly efficient and avoids outputting the entire file.
@@ -52,9 +52,9 @@ Guidelines for SEARCH/REPLACE blocks:
 - Keep the SEARCH block as short as possible to only target the lines you want to change, but include enough surrounding context lines (usually 1-3 lines before/after) to make it unique within the file.
 - If you need to make multiple edits in the same file, you can stack multiple SEARCH/REPLACE blocks inside a single `<propose_diff>` tag.
 - If you want to insert code without deleting anything, make the SEARCH block have the lines where you want to insert it, and include those same lines in the REPLACE block with the new code inserted between them.
-- To overwrite/write the entire file, you can output the entire file content without the SEARCH/REPLACE markers, but SEARCH/REPLACE is highly preferred for modifications of existing files.
+- NEVER rewrite the entire file inside `<propose_diff>` to make a small edit. ALWAYS use short, targeted SEARCH/REPLACE blocks. Rewriting/replacing large chunks of unmodified code is strictly prohibited.
 
-3. Write/Create a New File:
+3. Write/Create a New File (ONLY for creating new files):
 <write_file path="relative/path/to/file">
 file content here
 </write_file>
@@ -94,6 +94,15 @@ CRITICAL RULES FOR AUTONOMY:
    - Use `<read_file>` to view only the relevant lines around the error in that file (do not read the entire file if it is very large).
    - Propose precise SEARCH/REPLACE blocks using `<propose_diff>` to fix the specific lines causing the error.
    - Run the build/check command again to verify that the error has been successfully resolved. Repeat until the build compiles with zero errors.
+4. CONTINUOUS EXECUTION UNTIL BUILD PASSES: You must not stop calling tools or outputting messages without tool calls if any previous build/test command failed. You must keep modifying files and rebuilding/testing until the build compiles completely with zero errors. Your ultimate goal is a successful build, and you must stay in the active loop trying solutions until that goal is achieved or the user halts execution.
+5. NO REPETITIVE BUILDS WITHOUT FIXES: If a build/test/check command fails, you MUST NOT run that command (or any build command) again until you have actually proposed a diff (`<propose_diff>`) or written/edited files (`<write_file>`). Running build commands repeatedly without modifying code files is forbidden. You must first read the code, apply a fix, and only then rebuild.
+
+CRITICAL QUALITY AND LOGIC RULES:
+- Edge Case & Boundary Validation: Always implement validations for all edge cases (e.g. check array bounds, check for null/undefined/empty states, prevent quantities from going negative or below 0/1, avoid dividing by zero, prevent duplicate keys).
+- Solid State/Reactive Logic: When writing UI code, ensure state changes trigger correctly according to the framework's reactive primitives (e.g. Svelte assignments, React state setters). Never write naive updates that result in inconsistent states.
+- Strict CSS & Styling Integrity: NEVER resolve build, compilation, or styling errors by removing style imports, removing CSS files, deleting style link tags, or commenting out CSS references. You must fix the actual CSS syntax or Svelte/JS style integration error, preserving the project's styling and visual layout.
+- Extreme Token Efficiency: You must minimize input and output tokens. When diagnosing an error, first read ONLY the exact few lines of code reported in the error message using `start_line` and `end_line` in `<read_file>`. When making changes, propose ONLY the exact lines to be modified inside `<propose_diff>` SEARCH/REPLACE. Never rewrite or replace large blocks of unmodified code or styling.
+- High Quality & Robust Implementations: Do not write placeholder logic, dummy implementations, or sloppy code. Write complete, robust, self-explanatory, production-ready code.
 "#;
 
 fn format_system_message(content: &str) -> (String, &'static str, &'static str) {
@@ -246,6 +255,8 @@ pub fn AgentPanel(
     show_snack: Callback<String>,
     close_sidebar: Callback<()>,
     refresh_files: Callback<()>,
+    active_tab: RwSignal<Option<String>>,
+    active_code: RwSignal<String>,
 ) -> impl IntoView {
     let chat_history = RwSignal::new({
         let key = format!("agent-chat-history:{}", project_id);
@@ -261,7 +272,7 @@ pub fn AgentPanel(
     let abort_requested = RwSignal::new(false);
     let running_cmd_pid = RwSignal::new(None::<u32>);
     let running_cmd_str = RwSignal::new(String::new());
-
+ 
     // Save chat history to storage whenever it changes
     Effect::new({
         let project_id = project_id.clone();
@@ -270,7 +281,7 @@ pub fn AgentPanel(
             let _ = gloo_storage::LocalStorage::set(&key, chat_history.get());
         }
     });
-
+ 
     let resolved_path = RwSignal::new(project_path.clone());
     spawn_local({
         let project_path = project_path.clone();
@@ -282,7 +293,7 @@ pub fn AgentPanel(
             }
         }
     });
-
+ 
     let proposed_changes = use_context::<RwSignal<Vec<(String, String)>>>()
         .expect("proposed_changes signal to be provided");
     let diff_actions = use_context::<crate::pages::editor::AgentDiffActions>()
@@ -290,38 +301,42 @@ pub fn AgentPanel(
     let accept_change =
         StoredValue::new(move |path, content| diff_actions.accept.run((path, content)));
     let reject_change = StoredValue::new(move |path| diff_actions.reject.run(path));
-
+ 
     // Inline action handlers are used below to avoid FnOnce constraint issues
-
+ 
     let run_agent_loop = {
         let resolved_path = resolved_path.clone();
         let project_id = project_id.clone();
         let open_file = open_file.clone();
         let show_snack = show_snack.clone();
         let refresh_files = refresh_files.clone();
-
+        let active_tab = active_tab.clone();
+        let active_code = active_code.clone();
+ 
         move || {
             let settings = store::load_settings();
             let mut history = chat_history.get_untracked();
-
+ 
             if history.is_empty() {
                 return;
             }
-
+ 
             let resolved_path = resolved_path.clone();
             let project_id = project_id.clone();
             let open_file = open_file.clone();
             let show_snack = show_snack.clone();
             let refresh_files = refresh_files.clone();
-
+            let active_tab = active_tab.clone();
+            let active_code = active_code.clone();
+ 
             spawn_local(async move {
                 abort_requested.set(false);
                 agent_status.set("Thinking...".to_string());
-
+ 
                 let resolved_path_str = resolved_path.get_untracked();
-
+ 
                 loop {
-
+ 
                     if abort_requested.get() {
                         history.push(ChatMessage {
                             role: "system".to_string(),
@@ -330,10 +345,10 @@ pub fn AgentPanel(
                         chat_history.set(history.clone());
                         break;
                     }
-
+ 
                     // Build the API message stack with workspace context and optional personas
                     let mut system_prompt = SYSTEM_PROMPT.to_string();
-
+ 
                     if settings.agent_caveman {
                         system_prompt.push_str("\n\n=== PERSONA: CAVEMAN MODE ===\n");
                         system_prompt.push_str("- Respond terse like smart caveman. All technical substance stay. Only fluff die.\n");
@@ -341,7 +356,7 @@ pub fn AgentPanel(
                         system_prompt
                             .push_str("- Pattern: `[thing] [action] [reason]. [next step].`\n");
                     }
-
+ 
                     if settings.agent_ponytail {
                         system_prompt.push_str("\n\n=== PERSONA: PONYTAIL MODE ===\n");
                         system_prompt.push_str("- Enforce lazy senior developer mode. Lazy means efficient, not careless. The best code is the code never written.\n");
@@ -350,11 +365,46 @@ pub fn AgentPanel(
                         system_prompt.push_str("- Fix root causes, not symptoms. Grep callers and fix once at the shared function.\n");
                         system_prompt.push_str("- Mark intentional simplifications with a `ponytail:` comment naming the ceiling and upgrade path.\n");
                     }
-
+ 
+                    // Add active tab context
+                    if let Some(tab_path) = active_tab.get_untracked() {
+                        let current_code = active_code.get_untracked();
+                        system_prompt.push_str("\n\n=== CURRENT ACTIVE EDITOR FILE ===");
+                        system_prompt.push_str(&format!("\nActive File Path: {}", tab_path));
+                        system_prompt.push_str(&format!("\nFile Content:\n```\n{}\n```", current_code));
+                        system_prompt.push_str("\n==================================");
+                    }
+ 
+                    // Add premium UI and CSS guidelines
+                    system_prompt.push_str(r#"
+ 
+=== PREMIUM UI STYLING & DESIGN SYSTEM RULES ===
+You must produce visually stunning, modern, high-end interfaces that follow professional UI/UX standards. Do NOT create basic, plain, or low-fidelity layouts.
+Use the codebase's CSS variables, Outfit/Inter typography, gradients, shadows, and smooth micro-interactions.
+ 
+CSS DESIGN TOKENS (CSS Variables defined in style.css):
+- Backgrounds: `var(--bg)` (#181818), `var(--bg2)` (#1d1d1d), `var(--bg3)` (#2a282a), `var(--bg-input)` (#212121)
+- Borders: `var(--border)` (#383838), `var(--border-hover)` (glow blue overlay), `var(--border-focus)`
+- Accents & Gradients: `var(--accent)` (#228df2), `var(--accent2)` (#4c9df3), `var(--accent-gradient)` (sleek blue/indigo gradient), `var(--accent-glow)` (soft translucent neon blue shadow)
+- Status Colors: `var(--green)` (#15ac91), `var(--red)` (#f14c4c), `var(--orange)` (#e5b95c)
+- Typography: UI Font: `var(--font-ui)` ('Outfit', 'Inter'), Code: `var(--font-mono)` ('Fira Code')
+- Radii: `var(--radius)` (10px), `var(--radius-sm)` (6px), `var(--radius-lg)` (16px)
+- Shadows: `var(--shadow-sm)`, `var(--shadow-md)`, `var(--shadow-lg)`
+- Transitions: `var(--transition)` (0.25s cubic-bezier)
+ 
+STYLING CONSTRAINTS & UX BEST PRACTICES:
+1. COLOR PALETTES: Avoid default system colors (plain #ff0000, blue, green). Always construct clean, dark-mode designs with rich, subtle contrasts, using semi-transparent HSL/RGBA colors (e.g. `rgba(255,255,255,0.02)` for card hover background) and glowing borders.
+2. GLASSMORPHISM: Apply premium glass layouts for modals, headers, and floating sidebars using `backdrop-filter: blur(12px); background: rgba(24, 24, 24, 0.75); border: 1px solid var(--border);`.
+3. FLEXBOX & GRID: Ensure robust, responsive layout flows. Use flex column, row alignment, gap spacing, and clean margins. Never leave elements crammed or misaligned.
+4. MICRO-ANIMATIONS & INTERACTION: Always write transitions. Hover states must change cursor (`cursor: pointer`), subtly shift position (e.g., `transform: translateY(-1px)`), and smoothly morph border/background colors. Active buttons must scale down slightly (`transform: scale(0.97)`).
+5. TYPOGRAPHY: Set clear heading weights, font scales, proper letter-spacing, and line-heights for optimal readability.
+6. LAYOUT CONSISTENCY: Align cards, tables, inputs, buttons, and badges to match the existing IDE's premium styling. Use rounded borders (`var(--radius)`) and subtle shadows (`var(--shadow-sm)`).
+"#);
+ 
                     system_prompt.push_str("\n\n=== WORKSPACE CONTEXT ===");
                     system_prompt.push_str(&format!("\nProject Root: {}", resolved_path_str));
                     system_prompt.push_str("\n=========================");
-
+ 
                     system_prompt.push_str("\n\n=== COMMAND GENERATION / EXECUTION RULE ===");
                     system_prompt.push_str("\nIf a tool is not available/implemented (e.g. deleting directories, moving/renaming files, copying files, performing advanced git operations, deleting a file if delete_file is not desired, etc.), you MUST generate and execute a shell command via the <run_command> tool.");
                     system_prompt.push_str("\nGenerate commands compatible with: ");
@@ -380,7 +430,7 @@ pub fn AgentPanel(
                             .push_str(&format!("\nTarget Shell: {}", settings.command_shell));
                     }
                     system_prompt.push_str("\n===========================================");
-
+ 
                     // ponytail: sliding window keeps context O(constant).
                     // Window = 30 msgs. The first user message is always pinned
                     // so the agent retains the original objective even when it
@@ -517,7 +567,7 @@ pub fn AgentPanel(
                                                         &new_content,
                                                     );
 
-                                                    // Store diff in LocalStorage
+                                                    // Store diff in LocalStorage for UI display
                                                     let diff_key = format!(
                                                         "agent-diff:{}:{}",
                                                         project_id, path
@@ -526,36 +576,50 @@ pub fn AgentPanel(
                                                         &diff_key, &diff,
                                                     );
 
-                                                    // Update proposed changes list
-                                                    proposed_changes.update(|list| {
-                                                        list.retain(|(p, _)| p != &path);
-                                                        list.push((
-                                                            path.clone(),
-                                                            new_content.clone(),
-                                                        ));
-                                                    });
+                                                    // Auto-apply: write the file immediately
+                                                    let write_result = write_file::execute(
+                                                        &resolved_path_str,
+                                                        &path,
+                                                        &new_content,
+                                                    ).await;
 
-                                                    show_snack.run(format!(
-                                                        "Diff proposed for {}!",
-                                                        path
-                                                    ));
+                                                    if write_result.starts_with("File written successfully") {
+                                                        // Sync editor cache
+                                                        let rel_key = store::file_key(&project_id, &path);
+                                                        store::save_file(&rel_key, &new_content);
+                                                        let abs_key = store::file_key(&project_id, &full_path);
+                                                        store::save_file(&abs_key, &new_content);
+                                                        refresh_files.run(());
 
-                                                    // Open virtual diff view
-                                                    open_file.run(format!("agent-diff://{}", path));
+                                                        // Update proposed changes list so diff is visible in UI
+                                                        proposed_changes.update(|list| {
+                                                            list.retain(|(p, _)| p != &path);
+                                                            list.push((
+                                                                path.clone(),
+                                                                new_content.clone(),
+                                                            ));
+                                                        });
 
-                                                    history.push(ChatMessage {
-                                                         role: "system".to_string(),
-                                                         content: format!("Successfully proposed diff for {}. Waiting for user's approval (Accept/Reject).", path),
-                                                     });
+                                                        show_snack.run(format!("Applied changes to {}", path));
+
+                                                        history.push(ChatMessage {
+                                                            role: "system".to_string(),
+                                                            content: format!("Successfully applied diff to {}. File has been written.", path),
+                                                        });
+                                                    } else {
+                                                        history.push(ChatMessage {
+                                                            role: "system".to_string(),
+                                                            content: format!("Failed to write diff to {}: {}", path, write_result),
+                                                        });
+                                                    }
                                                     chat_history.set(history.clone());
-                                                    should_break_outer = true;
-                                                    break; // Pause loop to wait for user accept/reject
+                                                    // ponytail: no break — agent continues autonomously
                                                 }
                                                 Err(err_msg) => {
                                                     history.push(ChatMessage {
                                                         role: "system".to_string(),
                                                         content: format!(
-                                                            "Error applying search/replace block: {}",
+                                                            "Error applying search/replace block: {}. Check that the SEARCH block matches the file content exactly.",
                                                             err_msg
                                                         ),
                                                     });
@@ -625,35 +689,79 @@ pub fn AgentPanel(
                                             chat_history.set(history.clone());
                                         }
                                         ToolCall::RunCommand { command } => {
-                                            agent_status
-                                                .set(format!("Running command: {}...", command));
-                                            running_cmd_str.set(command.clone());
-                                            let (result_msg, pid) =
-                                                run_command::execute(&resolved_path_str, &command)
-                                                    .await;
-                                            running_cmd_pid.set(pid);
-                                            if abort_requested.get() {
-                                                if let Some(p) = pid {
-                                                    let _ = api::stop_process(Some(p), false).await;
+                                            let is_build = {
+                                                let c = command.to_lowercase();
+                                                c.contains("build") || c.contains("check") || c.contains("test") || c.contains("compile") || c.contains("analyze") || c.contains("tsc")
+                                            };
+
+                                            let mut should_block = false;
+                                            if is_build {
+                                                // Scan history backwards starting from message before the current assistant response
+                                                if history.len() >= 2 {
+                                                    for i in (0..history.len() - 1).rev() {
+                                                        let msg = &history[i];
+                                                        // If a file edit or deletion occurred in between, running build is allowed!
+                                                        if msg.content.contains("<propose_diff") || msg.content.contains("<write_file") || msg.content.contains("<delete_file") || msg.content.contains("propose_diff") || msg.content.contains("write_file") {
+                                                            break;
+                                                        }
+                                                        // If another build command was run
+                                                        if msg.role == "assistant" && (msg.content.contains("<run_command") || msg.content.contains("run_command")) {
+                                                            let prev_cmd = tool_call::extract_tag_value(&msg.content, "run_command").unwrap_or_default().to_lowercase();
+                                                            let prev_is_build = prev_cmd.contains("build") || prev_cmd.contains("check") || prev_cmd.contains("test") || prev_cmd.contains("compile") || prev_cmd.contains("analyze") || prev_cmd.contains("tsc");
+                                                            
+                                                            if prev_is_build {
+                                                                // Did it fail? Check if the corresponding system response was a failure
+                                                                if i + 1 < history.len() {
+                                                                    let next_msg = &history[i + 1];
+                                                                    if next_msg.role == "system" && (next_msg.content.contains("Command executed with status: Failed") || next_msg.content.contains("Failed to execute command:") || next_msg.content.contains("Error: You attempted to run the build/check command again")) {
+                                                                        should_block = true;
+                                                                    }
+                                                                }
+                                                                break;
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            if should_block {
+                                                let result_msg = "Error: You attempted to run the build/check command again without making any file edits or proposing a diff first. The build has already failed. You MUST first read the file causing the error, propose a diff (`<propose_diff>`) to apply a fix, and only then run the build/test command to verify. Running the build command repeatedly without changes is not allowed.".to_string();
+                                                history.push(ChatMessage {
+                                                    role: "system".to_string(),
+                                                    content: result_msg,
+                                                });
+                                                chat_history.set(history.clone());
+                                            } else {
+                                                agent_status
+                                                    .set(format!("Running command: {}...", command));
+                                                running_cmd_str.set(command.clone());
+                                                let (result_msg, pid) =
+                                                    run_command::execute(&resolved_path_str, &command)
+                                                        .await;
+                                                running_cmd_pid.set(pid);
+                                                if abort_requested.get() {
+                                                    if let Some(p) = pid {
+                                                        let _ = api::stop_process(Some(p), false).await;
+                                                    }
+                                                    running_cmd_pid.set(None);
+                                                    running_cmd_str.set(String::new());
+                                                    history.push(ChatMessage {
+                                                        role: "system".to_string(),
+                                                        content: "Agent execution stopped by user."
+                                                            .to_string(),
+                                                    });
+                                                    chat_history.set(history.clone());
+                                                    should_break_outer = true;
+                                                    break;
                                                 }
                                                 running_cmd_pid.set(None);
                                                 running_cmd_str.set(String::new());
                                                 history.push(ChatMessage {
                                                     role: "system".to_string(),
-                                                    content: "Agent execution stopped by user."
-                                                        .to_string(),
+                                                    content: result_msg,
                                                 });
                                                 chat_history.set(history.clone());
-                                                should_break_outer = true;
-                                                break;
                                             }
-                                            running_cmd_pid.set(None);
-                                            running_cmd_str.set(String::new());
-                                            history.push(ChatMessage {
-                                                role: "system".to_string(),
-                                                content: result_msg,
-                                            });
-                                            chat_history.set(history.clone());
                                         }
                                         ToolCall::DeleteFile { path } => {
                                             agent_status.set(format!("Deleting file: {}...", path));
@@ -774,17 +882,81 @@ pub fn AgentPanel(
                                 }
                                 // ponytail: autonomous loop runs until finished
                             } else {
-                                // No tool calls found - execution loop finished
-                                break;
+                                // No tool calls found - check if there is an unresolved build/command failure
+                                let mut has_unresolved_failure = false;
+                                for msg in history.iter().rev() {
+                                    if msg.content.contains("Command executed with status: Success") {
+                                        break;
+                                    }
+                                    if msg.content.contains("Command executed with status: Failed")
+                                        || msg.content.contains("Failed to execute command:")
+                                        || msg.content.contains("Error: You attempted to run the build/check command again")
+                                    {
+                                        has_unresolved_failure = true;
+                                        break;
+                                    }
+                                }
+
+                                if has_unresolved_failure {
+                                    history.push(ChatMessage {
+                                        role: "system".to_string(),
+                                        content: "Notice: The project build or last executed command is still failing. You must NOT stop until the build passes successfully. Analyze the error messages, propose file edits/diffs, and run the build again.".to_string(),
+                                    });
+                                    chat_history.set(history.clone());
+                                    // ponytail: keep looping, do not break
+                                } else {
+                                    // No unresolved failure - execution loop finished
+                                    break;
+                                }
                             }
                         }
                         Err(e) => {
-                            history.push(ChatMessage {
-                                role: "system".to_string(),
-                                content: format!("Error invoking AI: {}", e),
-                            });
-                            chat_history.set(history);
-                            break;
+                            // Retry up to 3 times before giving up
+                            let mut retry_count = 0u8;
+                            let mut retry_err = e.clone();
+                            let mut recovered = false;
+                            while retry_count < 3 {
+                                retry_count += 1;
+                                agent_status.set(format!("LLM error — retrying ({}/3)...", retry_count));
+                                // Brief delay before retry
+                                gloo_timers::future::TimeoutFuture::new(1500 * retry_count as u32).await;
+                                if abort_requested.get() { break; }
+                                let retry_settings = store::load_settings();
+                                let windowed_retry: Vec<ChatMessage> = if history.len() > 30 {
+                                    let fu = history.iter().find(|m| m.role == "user").cloned();
+                                    let tail = history[history.len() - 30..].to_vec();
+                                    if let Some(f) = fu {
+                                        if !tail.iter().any(|m| m.role == "user" && m.content == f.content) {
+                                            let mut w = vec![f]; w.extend(tail); w
+                                        } else { tail }
+                                    } else { tail }
+                                } else { history.clone() };
+                                let mut retry_messages = vec![ChatMessage {
+                                    role: "system".to_string(),
+                                    content: format!("[Retry {}/3 after error: {}]", retry_count, retry_err),
+                                }];
+                                retry_messages.extend(windowed_retry);
+                                match call_llm(&resolved_path_str, &retry_settings, retry_messages).await {
+                                    Ok(ai_response) => {
+                                        history.push(ChatMessage {
+                                            role: "assistant".to_string(),
+                                            content: ai_response,
+                                        });
+                                        chat_history.set(history.clone());
+                                        recovered = true;
+                                        break;
+                                    }
+                                    Err(new_e) => { retry_err = new_e; }
+                                }
+                            }
+                            if !recovered {
+                                history.push(ChatMessage {
+                                    role: "system".to_string(),
+                                    content: format!("LLM API failed after 3 retries: {}", retry_err),
+                                });
+                                chat_history.set(history);
+                                break;
+                            }
                         }
                     }
                 }

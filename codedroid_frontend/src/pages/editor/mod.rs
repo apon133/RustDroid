@@ -1613,6 +1613,8 @@ pub fn EditorPage() -> impl IntoView {
                         let show_snack = show_snack.clone();
                         let close_sidebar = Callback::new(move |_: ()| chat_open.set(false));
                         let refresh_files = refresh_files.clone();
+                        let active_tab = active_tab.clone();
+                        let active_code = code.clone();
 
                         view! {
                             <>
@@ -1625,6 +1627,8 @@ pub fn EditorPage() -> impl IntoView {
                                 show_snack=show_snack
                                 close_sidebar=close_sidebar
                                 refresh_files=refresh_files
+                                active_tab=active_tab
+                                active_code=active_code
                             />
                             </>
                         }.into_any()
