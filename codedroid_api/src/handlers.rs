@@ -38,7 +38,6 @@ fn get_dependency_file_info(dir: &str, lang: &str) -> Option<(String, String)> {
                 "project.cabal".to_string()
             }
         }
-        "javascript" | "typescript" => "package.json".to_string(),
         "kotlin" => "pom.xml".to_string(),
         "csharp" => {
             if let Ok(entries) = fs::read_dir(dir) {
@@ -126,18 +125,6 @@ pub async fn add_package(Json(payload): Json<PackageRequest>) -> Json<PackageRes
             if !fs::metadata(&path).is_ok() {
                 let cabal_content = "name: project\nversion: 0.1.0.0\nexecutable project\n  main-is: main.hs\n  build-depends: base";
                 let _ = fs::write(path, cabal_content);
-            }
-        }
-        "javascript" | "typescript" => {
-            let path = format!("{}/package.json", dir);
-            if !fs::metadata(&path).is_ok() {
-                let pkg_content = r#"{
-  "name": "project",
-  "version": "1.0.0",
-  "main": "main.js",
-  "dependencies": {}
-}"#;
-                let _ = fs::write(path, pkg_content);
             }
         }
         "kotlin" => {
@@ -241,10 +228,6 @@ pub async fn add_package(Json(payload): Json<PackageRequest>) -> Json<PackageRes
                 "--lib".to_string(),
                 payload.package.clone(),
             ],
-        ),
-        "javascript" | "typescript" => (
-            "npm".to_string(),
-            vec!["install".to_string(), payload.package.clone()],
         ),
         "scala" => (
             "sh".to_string(),
@@ -456,10 +439,6 @@ pub async fn get_completions(Json(payload): Json<CompletionRequest>) -> Json<Com
         match lang.as_str() {
             "rust" => format!("file://{}/src/main.rs", project_dir),
             "python" => format!("file://{}/main.py", project_dir),
-            "javascript" => format!("file://{}/main.js", project_dir),
-            "typescript" => format!("file://{}/main.ts", project_dir),
-            "jsx" => format!("file://{}/main.jsx", project_dir),
-            "tsx" => format!("file://{}/main.tsx", project_dir),
             "go" => format!("file://{}/main.go", project_dir),
             "c" => format!("file://{}/main.c", project_dir),
             "cpp" => format!("file://{}/main.cpp", project_dir),
@@ -470,9 +449,6 @@ pub async fn get_completions(Json(payload): Json<CompletionRequest>) -> Json<Com
             "csharp" => format!("file://{}/Program.cs", project_dir),
             "html" => format!("file://{}/index.html", project_dir),
             "css" => format!("file://{}/style.css", project_dir),
-            "vue" => format!("file://{}/Component.vue", project_dir),
-            "svelte" => format!("file://{}/Component.svelte", project_dir),
-            "angular" => format!("file://{}/src/app/app.component.html", project_dir),
             _ => format!("file://{}/main.txt", project_dir),
         }
     };
@@ -480,9 +456,6 @@ pub async fn get_completions(Json(payload): Json<CompletionRequest>) -> Json<Com
     let lsp_cmd = match lang.as_str() {
         "rust" => Some(("rust-analyzer", vec![])),
         "python" => Some(("pylsp", vec![])),
-        "javascript" | "typescript" | "jsx" | "tsx" => {
-            Some(("typescript-language-server", vec!["--stdio"]))
-        }
         "go" => Some(("gopls", vec![])),
         "c" | "cpp" => Some(("clangd", vec![])),
         "dart" => Some(("dart", vec!["language-server"])),
@@ -492,9 +465,6 @@ pub async fn get_completions(Json(payload): Json<CompletionRequest>) -> Json<Com
         "csharp" => Some(("csharp-ls", vec![])),
         "html" => Some(("vscode-html-language-server", vec!["--stdio"])),
         "css" => Some(("vscode-css-language-server", vec!["--stdio"])),
-        "vue" => Some(("vue-language-server", vec!["--stdio"])),
-        "svelte" => Some(("svelteserver", vec!["--stdio"])),
-        "angular" => Some(("ngserver", vec!["--stdio"])),
         _ => None,
     };
 
@@ -781,13 +751,8 @@ pub async fn format_code(Json(payload): Json<FormatRequest>) -> Json<FormatRespo
         "ruby" => "rb",
         "scala" => "scala",
         "haskell" => "hs",
-        "javascript" | "jsx" => "js",
-        "typescript" | "tsx" => "ts",
         "html" => "html",
         "css" => "css",
-        "vue" => "vue",
-        "svelte" => "svelte",
-        "angular" => "html",
         _ => "txt",
     };
 
@@ -833,7 +798,7 @@ pub async fn format_code(Json(payload): Json<FormatRequest>) -> Json<FormatRespo
         "swift" => ("swiftformat", vec![temp_filepath.clone()]),
         "ruby" => ("rufo", vec![temp_filepath.clone()]),
         "scala" => ("scalafmt", vec![temp_filepath.clone()]),
-        "javascript" | "typescript" | "jsx" | "tsx" | "html" | "css" | "vue" | "svelte" | "angular" => {
+        "html" | "css" => {
             let prettier_cmd = crate::utils::resolve_lsp_executable(&lang, "prettier");
             if prettier_cmd != "prettier" && std::path::Path::new(&prettier_cmd).exists() {
                 (
@@ -891,10 +856,6 @@ pub async fn get_symbols(Json(payload): Json<SymbolsRequest>) -> Json<SymbolsRes
         match lang.as_str() {
             "rust" => format!("file://{}/src/main.rs", project_dir),
             "python" => format!("file://{}/main.py", project_dir),
-            "javascript" => format!("file://{}/main.js", project_dir),
-            "typescript" => format!("file://{}/main.ts", project_dir),
-            "jsx" => format!("file://{}/main.jsx", project_dir),
-            "tsx" => format!("file://{}/main.tsx", project_dir),
             "go" => format!("file://{}/main.go", project_dir),
             "c" => format!("file://{}/main.c", project_dir),
             "cpp" => format!("file://{}/main.cpp", project_dir),
@@ -905,9 +866,6 @@ pub async fn get_symbols(Json(payload): Json<SymbolsRequest>) -> Json<SymbolsRes
             "csharp" => format!("file://{}/Program.cs", project_dir),
             "html" => format!("file://{}/index.html", project_dir),
             "css" => format!("file://{}/style.css", project_dir),
-            "vue" => format!("file://{}/Component.vue", project_dir),
-            "svelte" => format!("file://{}/Component.svelte", project_dir),
-            "angular" => format!("file://{}/src/app/app.component.html", project_dir),
             _ => format!("file://{}/main.txt", project_dir),
         }
     };
@@ -915,9 +873,6 @@ pub async fn get_symbols(Json(payload): Json<SymbolsRequest>) -> Json<SymbolsRes
     let lsp_cmd = match lang.as_str() {
         "rust" => Some(("rust-analyzer", vec![])),
         "python" => Some(("pylsp", vec![])),
-        "javascript" | "typescript" | "jsx" | "tsx" => {
-            Some(("typescript-language-server", vec!["--stdio"]))
-        }
         "go" => Some(("gopls", vec![])),
         "c" | "cpp" => Some(("clangd", vec![])),
         "dart" => Some(("dart", vec!["language-server"])),
@@ -927,9 +882,6 @@ pub async fn get_symbols(Json(payload): Json<SymbolsRequest>) -> Json<SymbolsRes
         "csharp" => Some(("csharp-ls", vec![])),
         "html" => Some(("vscode-html-language-server", vec!["--stdio"])),
         "css" => Some(("vscode-css-language-server", vec!["--stdio"])),
-        "vue" => Some(("vue-language-server", vec!["--stdio"])),
-        "svelte" => Some(("svelteserver", vec!["--stdio"])),
-        "angular" => Some(("ngserver", vec!["--stdio"])),
         _ => None,
     };
 
@@ -1013,10 +965,6 @@ pub async fn get_definition(Json(payload): Json<DefinitionRequest>) -> Json<Defi
         match lang.as_str() {
             "rust" => format!("file://{}/src/main.rs", project_dir),
             "python" => format!("file://{}/main.py", project_dir),
-            "javascript" => format!("file://{}/main.js", project_dir),
-            "typescript" => format!("file://{}/main.ts", project_dir),
-            "jsx" => format!("file://{}/main.jsx", project_dir),
-            "tsx" => format!("file://{}/main.tsx", project_dir),
             "go" => format!("file://{}/main.go", project_dir),
             "c" => format!("file://{}/main.c", project_dir),
             "cpp" => format!("file://{}/main.cpp", project_dir),
@@ -1027,9 +975,6 @@ pub async fn get_definition(Json(payload): Json<DefinitionRequest>) -> Json<Defi
             "csharp" => format!("file://{}/Program.cs", project_dir),
             "html" => format!("file://{}/index.html", project_dir),
             "css" => format!("file://{}/style.css", project_dir),
-            "vue" => format!("file://{}/Component.vue", project_dir),
-            "svelte" => format!("file://{}/Component.svelte", project_dir),
-            "angular" => format!("file://{}/src/app/app.component.html", project_dir),
             _ => format!("file://{}/main.txt", project_dir),
         }
     };
@@ -1037,9 +982,6 @@ pub async fn get_definition(Json(payload): Json<DefinitionRequest>) -> Json<Defi
     let lsp_cmd = match lang.as_str() {
         "rust" => Some(("rust-analyzer", vec![])),
         "python" => Some(("pylsp", vec![])),
-        "javascript" | "typescript" | "jsx" | "tsx" => {
-            Some(("typescript-language-server", vec!["--stdio"]))
-        }
         "go" => Some(("gopls", vec![])),
         "c" | "cpp" => Some(("clangd", vec![])),
         "dart" => Some(("dart", vec!["language-server"])),
@@ -1049,9 +991,6 @@ pub async fn get_definition(Json(payload): Json<DefinitionRequest>) -> Json<Defi
         "csharp" => Some(("csharp-ls", vec![])),
         "html" => Some(("vscode-html-language-server", vec!["--stdio"])),
         "css" => Some(("vscode-css-language-server", vec!["--stdio"])),
-        "vue" => Some(("vue-language-server", vec!["--stdio"])),
-        "svelte" => Some(("svelteserver", vec!["--stdio"])),
-        "angular" => Some(("ngserver", vec!["--stdio"])),
         _ => None,
     };
 
@@ -1137,10 +1076,6 @@ pub async fn get_references(Json(payload): Json<ReferencesRequest>) -> Json<Refe
         match lang.as_str() {
             "rust" => format!("file://{}/src/main.rs", project_dir),
             "python" => format!("file://{}/main.py", project_dir),
-            "javascript" => format!("file://{}/main.js", project_dir),
-            "typescript" => format!("file://{}/main.ts", project_dir),
-            "jsx" => format!("file://{}/main.jsx", project_dir),
-            "tsx" => format!("file://{}/main.tsx", project_dir),
             "go" => format!("file://{}/main.go", project_dir),
             "c" => format!("file://{}/main.c", project_dir),
             "cpp" => format!("file://{}/main.cpp", project_dir),
@@ -1151,9 +1086,6 @@ pub async fn get_references(Json(payload): Json<ReferencesRequest>) -> Json<Refe
             "csharp" => format!("file://{}/Program.cs", project_dir),
             "html" => format!("file://{}/index.html", project_dir),
             "css" => format!("file://{}/style.css", project_dir),
-            "vue" => format!("file://{}/Component.vue", project_dir),
-            "svelte" => format!("file://{}/Component.svelte", project_dir),
-            "angular" => format!("file://{}/src/app/app.component.html", project_dir),
             _ => format!("file://{}/main.txt", project_dir),
         }
     };
@@ -1161,9 +1093,6 @@ pub async fn get_references(Json(payload): Json<ReferencesRequest>) -> Json<Refe
     let lsp_cmd = match lang.as_str() {
         "rust" => Some(("rust-analyzer", vec![])),
         "python" => Some(("pylsp", vec![])),
-        "javascript" | "typescript" | "jsx" | "tsx" => {
-            Some(("typescript-language-server", vec!["--stdio"]))
-        }
         "go" => Some(("gopls", vec![])),
         "c" | "cpp" => Some(("clangd", vec![])),
         "dart" => Some(("dart", vec!["language-server"])),
@@ -1173,9 +1102,6 @@ pub async fn get_references(Json(payload): Json<ReferencesRequest>) -> Json<Refe
         "csharp" => Some(("csharp-ls", vec![])),
         "html" => Some(("vscode-html-language-server", vec!["--stdio"])),
         "css" => Some(("vscode-css-language-server", vec!["--stdio"])),
-        "vue" => Some(("vue-language-server", vec!["--stdio"])),
-        "svelte" => Some(("svelteserver", vec!["--stdio"])),
-        "angular" => Some(("ngserver", vec!["--stdio"])),
         _ => None,
     };
 
@@ -1288,9 +1214,6 @@ pub async fn get_hover(Json(payload): Json<HoverRequest>) -> Json<HoverResponse>
     let lsp_cmd = match lang.as_str() {
         "rust" => Some(("rust-analyzer", vec![])),
         "python" => Some(("pylsp", vec![])),
-        "javascript" | "typescript" | "jsx" | "tsx" => {
-            Some(("typescript-language-server", vec!["--stdio"]))
-        }
         "go" => Some(("gopls", vec![])),
         "c" | "cpp" => Some(("clangd", vec![])),
         "dart" => Some(("dart", vec!["language-server"])),
@@ -1300,9 +1223,6 @@ pub async fn get_hover(Json(payload): Json<HoverRequest>) -> Json<HoverResponse>
         "csharp" => Some(("csharp-ls", vec![])),
         "html" => Some(("vscode-html-language-server", vec!["--stdio"])),
         "css" => Some(("vscode-css-language-server", vec!["--stdio"])),
-        "vue" => Some(("vue-language-server", vec!["--stdio"])),
-        "svelte" => Some(("svelteserver", vec!["--stdio"])),
-        "angular" => Some(("ngserver", vec!["--stdio"])),
         _ => None,
     };
 
@@ -1496,7 +1416,6 @@ fn scan_dir_recursive(
                     || name == ".dart_tool"
                     || name == ".gradle"
                     || name == ".idea"
-                    || name == "node_modules"
                     || name == "__pycache__"
                     || name == ".pytest_cache"
                     || name == ".fingerprint"
@@ -1657,7 +1576,6 @@ pub async fn create_project(
     let _ = fs::create_dir_all(parent_dir);
 
     let lang = payload.language.to_lowercase();
-    let fw = payload.framework.to_lowercase();
     let name = &payload.name;
 
     match lang.as_str() {
@@ -1809,258 +1727,6 @@ pub async fn create_project(
                 "source \"https://rubygems.org\"\n",
             );
         }
-        "javascript" | "typescript" => {
-            let ext = if lang == "typescript" { "ts" } else { "js" };
-            match fw.as_str() {
-                "none" | "" => {
-                    let _ = fs::create_dir_all(&project_dir);
-                    let created_with_cmd = run_command_in_dir("npm", &["init", "-y"], &project_dir);
-                    let _ = fs::write(
-                        project_path.join(format!("main.{}", ext)),
-                        format!("console.log(\"Hello, {}!\");\n", lang.to_uppercase()),
-                    );
-                    if !created_with_cmd {
-                        let _ = fs::write(
-                            project_path.join("package.json"),
-                            format!(
-                                "{{\n  \"name\": \"{}\",\n  \"version\": \"1.0.0\",\n  \"main\": \"main.{}\",\n  \"dependencies\": {{}}\n}}\n",
-                                name, ext
-                            ),
-                        );
-                    }
-                    // A TypeScript project needs a tsconfig.json or
-                    // typescript-language-server won't analyze/diagnose it.
-                    if lang == "typescript" {
-                        let _ = fs::write(
-                            project_path.join("tsconfig.json"),
-                            "{\n  \"compilerOptions\": {\n    \"target\": \"ES2020\",\n    \"module\": \"ESNext\",\n    \"moduleResolution\": \"node\",\n    \"strict\": true,\n    \"esModuleInterop\": true,\n    \"skipLibCheck\": true,\n    \"noEmit\": true\n  },\n  \"include\": [\"**/*.ts\"]\n}\n",
-                        );
-                    }
-                    // A JavaScript project needs a jsconfig.json with checkJs so
-                    // typescript-language-server reports type/semantic errors in
-                    // .js files (otherwise it only checks syntax).
-                    if lang == "javascript" {
-                        let _ = fs::write(
-                            project_path.join("jsconfig.json"),
-                            "{\n  \"compilerOptions\": {\n    \"target\": \"ES2020\",\n    \"module\": \"ESNext\",\n    \"moduleResolution\": \"node\",\n    \"checkJs\": true,\n    \"allowJs\": true,\n    \"esModuleInterop\": true,\n    \"skipLibCheck\": true,\n    \"noEmit\": true\n  },\n  \"include\": [\"**/*.js\"]\n}\n",
-                        );
-                    }
-                }
-                "vanilla" | "react" | "vue" | "svelte" => {
-                    let template = match fw.as_str() {
-                        "vanilla" => {
-                            if lang == "typescript" {
-                                "vanilla-ts"
-                            } else {
-                                "vanilla"
-                            }
-                        }
-                        "react" => {
-                            if lang == "typescript" {
-                                "react-ts"
-                            } else {
-                                "react"
-                            }
-                        }
-                        "vue" => {
-                            if lang == "typescript" {
-                                "vue-ts"
-                            } else {
-                                "vue"
-                            }
-                        }
-                        "svelte" => {
-                            if lang == "typescript" {
-                                "svelte-ts"
-                            } else {
-                                "svelte"
-                            }
-                        }
-                        _ => "vanilla",
-                    };
-                    let created_with_cmd = run_command_in_dir(
-                        "npm",
-                        &["create", "vite@latest", name, "--", "--template", template],
-                        &parent_dir_str,
-                    );
-                    if !created_with_cmd {
-                        let _ = fs::create_dir_all(&project_dir);
-                        if fw == "vanilla" {
-                            let _ = fs::write(
-                                project_path.join("index.html"),
-                                format!("<!DOCTYPE html>\n<html>\n<head><title>{}</title><link rel=\"stylesheet\" href=\"style.css\"></head>\n<body>\n  <div id=\"app\"></div>\n  <script type=\"module\" src=\"/main.{}\"></script>\n</body>\n</html>\n", name, ext)
-                            );
-                            let _ = fs::write(
-                                project_path.join(format!("main.{}", ext)),
-                                format!("document.getElementById('app').innerHTML = '<h1>Hello {}!</h1>';\n", name)
-                            );
-                            let _ = fs::write(
-                                project_path.join("style.css"),
-                                "body { font-family: sans-serif; display:flex; justify-content:center; align-items:center; height:100vh; margin:0; background:#f0f0f0; }\n"
-                            );
-                            let _ = fs::write(
-                                project_path.join("package.json"),
-                                format!(
-                                    "{{\n  \"name\": \"{}\",\n  \"type\": \"module\",\n  \"scripts\": {{ \"dev\": \"vite --host 0.0.0.0 --port 0\" }},\n  \"devDependencies\": {{ \"vite\": \"latest\" }}\n}}\n",
-                                    name
-                                )
-                            );
-                        } else if fw == "react" {
-                            let _ = fs::create_dir_all(project_path.join("src"));
-                            let _ = fs::write(
-                                project_path.join("index.html"),
-                                "<!DOCTYPE html>\n<html>\n<head>\n  <meta charset=\"UTF-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n  <title>React App</title>\n</head>\n<body>\n  <div id=\"root\"></div>\n  <script type=\"module\" src=\"/src/main.jsx\"></script>\n</body>\n</html>\n"
-                            );
-                            let _ = fs::write(
-                                project_path.join("src/main.jsx"),
-                                "import React from 'react';\nimport ReactDOM from 'react-dom/client';\n\nconst App = () => (\n  <div style={{ textAlign: 'center', fontFamily: 'sans-serif', padding: '1em' }}>\n    <h1 style={{ color: '#61dafb' }}>Hello React!</h1>\n    <p>Welcome to your CodeDroid React project.</p>\n  </div>\n);\n\nReactDOM.createRoot(document.getElementById('root')).render(<App />);\n"
-                            );
-                            let _ = fs::write(
-                                project_path.join("vite.config.js"),
-                                "import { defineConfig } from 'vite';\nimport react from '@vitejs/plugin-react';\n\nexport default defineConfig({\n  plugins: [react()],\n});\n"
-                            );
-                            let _ = fs::write(
-                                project_path.join("package.json"),
-                                format!(
-                                    "{{\n  \"name\": \"{}\",\n  \"type\": \"module\",\n  \"scripts\": {{ \"dev\": \"vite --host 0.0.0.0\" }},\n  \"dependencies\": {{ \"react\": \"^18.0.0\", \"react-dom\": \"^18.0.0\" }},\n  \"devDependencies\": {{ \"vite\": \"^5.0.0\", \"@vitejs/plugin-react\": \"^4.0.0\" }}\n}}\n",
-                                    name
-                                )
-                            );
-                        } else if fw == "vue" {
-                            let _ = fs::create_dir_all(project_path.join("src"));
-                            let _ = fs::write(
-                                project_path.join("index.html"),
-                                "<!DOCTYPE html>\n<html>\n<head>\n  <meta charset=\"UTF-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n  <title>Vue App</title>\n</head>\n<body>\n  <div id=\"app\"></div>\n  <script type=\"module\" src=\"/src/main.js\"></script>\n</body>\n</html>\n"
-                            );
-                            let _ = fs::write(
-                                project_path.join("src/App.vue"),
-                                "<template>\n  <main>\n    <h1>Hello Vue!</h1>\n    <p>Welcome to your CodeDroid Vue project.</p>\n  </main>\n</template>\n\n<style>\nmain {\n  text-align: center;\n  padding: 1em;\n  font-family: sans-serif;\n}\nh1 {\n  color: #42b983;\n}\n</style>\n"
-                            );
-                            let _ = fs::write(
-                                project_path.join("src/main.js"),
-                                "import { createApp } from 'vue';\nimport App from './App.vue';\ncreateApp(App).mount('#app');\n"
-                            );
-                            let _ = fs::write(
-                                project_path.join("vite.config.js"),
-                                "import { defineConfig } from 'vite';\nimport vue from '@vitejs/plugin-vue';\n\nexport default defineConfig({\n  plugins: [vue()],\n});\n"
-                            );
-                            let _ = fs::write(
-                                project_path.join("package.json"),
-                                format!(
-                                    "{{\n  \"name\": \"{}\",\n  \"type\": \"module\",\n  \"scripts\": {{ \"dev\": \"vite --host 0.0.0.0\" }},\n  \"dependencies\": {{ \"vue\": \"^3.4.0\" }},\n  \"devDependencies\": {{ \"vite\": \"^5.0.0\", \"@vitejs/plugin-vue\": \"^5.0.0\" }}\n}}\n",
-                                    name
-                                )
-                            );
-                        } else if fw == "svelte" {
-                            let _ = fs::create_dir_all(project_path.join("src"));
-                            let _ = fs::write(
-                                project_path.join("index.html"),
-                                "<!DOCTYPE html>\n<html>\n<head>\n  <meta charset=\"UTF-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n  <title>Svelte App</title>\n</head>\n<body>\n  <div id=\"app\"></div>\n  <script type=\"module\" src=\"/src/main.js\"></script>\n</body>\n</html>\n"
-                            );
-                            let _ = fs::write(
-                                project_path.join("src/main.js"),
-                                "import App from './App.svelte';\n\nconst app = new App({\n  target: document.getElementById('app'),\n});\n\nexport default app;\n"
-                            );
-                            let _ = fs::write(
-                                project_path.join("src/App.svelte"),
-                                "<script>\n  let name = 'Svelte';\n</script>\n\n<main>\n  <h1>Hello {name}!</h1>\n  <p>Welcome to your CodeDroid Svelte project.</p>\n</main>\n\n<style>\n  main {\n    text-align: center;\n    padding: 1em;\n    font-family: sans-serif;\n  }\n  h1 {\n    color: #ff3e00;\n    font-size: 2.5rem;\n  }\n</style>\n"
-                            );
-                            let _ = fs::write(
-                                project_path.join("vite.config.js"),
-                                "import { defineConfig } from 'vite';\nimport { svelte } from '@sveltejs/vite-plugin-svelte';\n\nexport default defineConfig({\n  plugins: [svelte()],\n});\n"
-                            );
-                            let _ = fs::write(
-                                project_path.join("package.json"),
-                                format!(
-                                    "{{\n  \"name\": \"{}\",\n  \"type\": \"module\",\n  \"scripts\": {{ \"dev\": \"vite --host 0.0.0.0\" }},\n  \"dependencies\": {{ \"svelte\": \"^4.0.0\" }},\n  \"devDependencies\": {{ \"vite\": \"^5.0.0\", \"@sveltejs/vite-plugin-svelte\": \"^3.0.0\" }}\n}}\n",
-                                    name
-                                )
-                            );
-                        }
-                    }
-                }
-                "nextjs" => {
-                    let next_lang = if lang == "typescript" { "--ts" } else { "--js" };
-                    let created_with_cmd = run_command_in_dir(
-                        "npx",
-                        &[
-                            "-y",
-                            "create-next-app@latest",
-                            name,
-                            "--use-npm",
-                            next_lang,
-                            "--eslint",
-                            "--no-src-dir",
-                            "--no-tailwind",
-                            "--no-app",
-                            "--import-alias",
-                            "@/*",
-                        ],
-                        &parent_dir_str,
-                    );
-                    if !created_with_cmd {
-                        let _ = fs::create_dir_all(project_path.join("app"));
-                        let _ = fs::write(
-                            project_path.join("app/layout.jsx"),
-                            "export default function RootLayout({ children }) {\n  return (\n    <html lang=\"en\">\n      <body style={{ margin: 0, fontFamily: 'sans-serif' }}>{children}</body>\n    </html>\n  );\n}\n"
-                        );
-                        let _ = fs::write(
-                            project_path.join("app/page.jsx"),
-                            "export default function Home() {\n  return (\n    <div style={{ textAlign: 'center', padding: '2em' }}>\n      <h1 style={{ color: '#0070f3' }}>Hello Next.js!</h1>\n      <p>Welcome to your CodeDroid Next.js project using App Router.</p>\n    </div>\n  );\n}\n"
-                        );
-                        let _ = fs::write(
-                            project_path.join("package.json"),
-                            format!(
-                                "{{\n  \"name\": \"{}\",\n  \"private\": true,\n  \"scripts\": {{ \"dev\": \"next dev -H 0.0.0.0 -p 3001\" }},\n  \"dependencies\": {{\n    \"next\": \"^14.2.0\",\n    \"react\": \"^18.3.0\",\n    \"react-dom\": \"^18.3.0\"\n  }}\n}}\n",
-                                name
-                            )
-                        );
-                    }
-                }
-                "remix" => {
-                    let created_with_cmd = run_command_in_dir(
-                        "npx",
-                        &[
-                            "-y",
-                            "create-remix@latest",
-                            name,
-                            "--template",
-                            "remix-run/remix/templates/spa",
-                        ],
-                        &parent_dir_str,
-                    );
-                    if !created_with_cmd {
-                        let _ = fs::create_dir_all(project_path.join("app/routes"));
-                        let _ = fs::write(
-                            project_path.join("app/root.jsx"),
-                            "import { Links, Meta, Outlet, Scripts, ScrollRestoration } from '@remix-run/react';\n\nexport default function App() {\n  return (\n    <html lang=\"en\">\n      <head>\n        <meta charSet=\"utf-8\" />\n        <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n        <Meta />\n        <Links />\n      </head>\n      <body>\n        <Outlet />\n        <ScrollRestoration />\n        <Scripts />\n      </body>\n    </html>\n  );\n}\n"
-                        );
-                        let _ = fs::write(
-                            project_path.join("app/routes/_index.jsx"),
-                            "export default function Index() {\n  return (\n    <div style={{ textAlign: 'center', fontFamily: 'sans-serif', padding: '1em' }}>\n      <h1 style={{ color: '#319795' }}>Hello Remix!</h1>\n      <p>Welcome to your CodeDroid Remix project.</p>\n    </div>\n  );\n}\n"
-                        );
-                        let _ = fs::write(
-                            project_path.join("vite.config.js"),
-                            "import { vitePlugin as remix } from '@remix-run/dev';\nimport { defineConfig } from 'vite';\n\nexport default defineConfig({\n  plugins: [remix()],\n});\n"
-                        );
-                        let _ = fs::write(
-                            project_path.join("package.json"),
-                            format!(
-                                "{{\n  \"name\": \"{}\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": {{ \"dev\": \"vite --host 0.0.0.0\" }},\n  \"dependencies\": {{\n    \"@remix-run/node\": \"^2.9.0\",\n    \"@remix-run/react\": \"^2.9.0\",\n    \"@remix-run/serve\": \"^2.9.0\",\n    \"isbot\": \"^4.1.0\",\n    \"react\": \"^18.2.0\",\n    \"react-dom\": \"^18.2.0\"\n  }},\n  \"devDependencies\": {{\n    \"@remix-run/dev\": \"^2.9.0\",\n    \"vite\": \"^5.1.0\"\n  }}\n}}",
-                                name
-                            )
-                        );
-                    }
-                }
-                _ => {
-                    let _ = fs::create_dir_all(&project_dir);
-                    let _ = fs::write(
-                        project_path.join(format!("main.{}", ext)),
-                        format!("console.log('Hello {}!');\n", name),
-                    );
-                }
-            }
-        }
         _ => {
             let _ = fs::create_dir_all(&project_dir);
             let _ = fs::write(
@@ -2133,7 +1799,6 @@ pub async fn serve_raw_file(
                 "webp" => "image/webp",
                 "svg" => "image/svg+xml",
                 "css" => "text/css",
-                "js" => "application/javascript",
                 "html" => "text/html",
                 "pdf" => "application/pdf",
                 _ => "application/octet-stream",

@@ -242,13 +242,6 @@ pub fn resolve_lsp_executable(lang: &str, cmd: &str) -> String {
             // Termux Python packages
             search_paths.push(format!("{}/bin/{}", termux_prefix, cmd));
         }
-        "javascript" | "typescript" | "jsx" | "tsx" | "vue" | "svelte" | "angular" => {
-            // npm global (cross-platform)
-            search_paths.push(format!("{}/.npm-global/bin/{}", home, cmd));
-            search_paths.push(format!("{}/node_modules/.bin/{}", home, cmd));
-            // Termux npm global location
-            search_paths.push(format!("{}/lib/node_modules/.bin/{}", termux_prefix, cmd));
-        }
         "kotlin" => {
             // npm install -g puts the wrapper at $PREFIX/bin/ and the actual
             // JVM binary at $PREFIX/lib/node_modules/kotlin-language-server/server/bin/
@@ -322,12 +315,8 @@ pub fn resolve_lsp_executable(lang: &str, cmd: &str) -> String {
 /// `ensure_lsp_installed` to check presence after a one-time install attempt).
 fn lsp_bin_for(lang: &str) -> &'static str {
     match lang {
-        "javascript" | "typescript" | "jsx" | "tsx" => "typescript-language-server",
         "html" => "vscode-html-language-server",
         "css" => "vscode-css-language-server",
-        "vue" => "vue-language-server",
-        "svelte" => "svelteserver",
-        "angular" => "ngserver",
         "rust" => "rust-analyzer",
         "kotlin" => "kotlin-language-server",
         "csharp" => "csharp-ls",
@@ -348,10 +337,6 @@ pub fn ensure_lsp_installed(lang: &str) -> bool {
     attempted.lock().unwrap().insert(lang.to_string());
 
     let (bin, install): (&str, &str) = match lang {
-        "javascript" | "typescript" | "jsx" | "tsx" => (
-            "typescript-language-server",
-            "npm install -g typescript@5 typescript-language-server vscode-langservers-extracted",
-        ),
         "html" => (
             "vscode-html-language-server",
             "npm install -g vscode-langservers-extracted",
@@ -359,18 +344,6 @@ pub fn ensure_lsp_installed(lang: &str) -> bool {
         "css" => (
             "vscode-css-language-server",
             "npm install -g vscode-langservers-extracted",
-        ),
-        "vue" => (
-            "vue-language-server",
-            "npm install -g @vue/language-server typescript@5 tsx",
-        ),
-        "svelte" => (
-            "svelteserver",
-            "npm install -g svelte-language-server typescript@5 tsx",
-        ),
-        "angular" => (
-            "ngserver",
-            "npm install -g @angular/language-server typescript@5 tsx",
         ),
         "rust" => (
             "rust-analyzer",
@@ -402,14 +375,6 @@ pub fn ensure_lsp_installed(lang: &str) -> bool {
         ),
         _ => return true,
     };
-
-    // JS/TS need a compatible TypeScript (v5); v7 breaks typescript-language-server
-    // even when the server binary itself is already installed. Pin it regardless.
-    if matches!(lang, "javascript" | "typescript" | "jsx" | "tsx") {
-        let _ = std::process::Command::new("sh")
-            .args(["-c", "npm install -g typescript@5 2>/dev/null || true"])
-            .output();
-    }
 
     // Already present at a real path?
     if resolve_lsp_executable(lang, bin) != bin {
@@ -526,37 +491,6 @@ pub fn resolve_pylsp() -> (String, Vec<String>) {
     ("pylsp".to_string(), vec![])
 }
 
-/// Dynamically resolve the TypeScript SDK `lib` directory.
-/// Searches Termux, npm-global, Homebrew, /usr/local, and /usr/lib in order.
-pub fn resolve_typescript_sdk() -> String {
-    let home = std::env::var("HOME").unwrap_or_default();
-    let termux_prefix =
-        std::env::var("PREFIX").unwrap_or_else(|_| "/data/data/com.termux/files/usr".to_string());
-
-    let candidates = vec![
-        // Termux global npm modules
-        format!("{}/lib/node_modules/typescript/lib", termux_prefix),
-        // npm global (~/.npm-global)
-        format!("{}/.npm-global/lib/node_modules/typescript/lib", home),
-        // macOS Homebrew (Apple Silicon)
-        "/opt/homebrew/lib/node_modules/typescript/lib".to_string(),
-        // macOS Homebrew (Intel) / Linux
-        "/usr/local/lib/node_modules/typescript/lib".to_string(),
-        // Linux system npm
-        "/usr/lib/node_modules/typescript/lib".to_string(),
-        // Local node_modules fallback
-        format!("{}/node_modules/typescript/lib", home),
-    ];
-
-    for path in candidates {
-        if std::path::Path::new(&path).exists() {
-            return path;
-        }
-    }
-
-    // Last resort: let the LSP server figure it out itself
-    "/usr/local/lib/node_modules/typescript/lib".to_string()
-}
 
 pub fn setup_env_path() {
     let mut paths = Vec::new();

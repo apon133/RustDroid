@@ -23,10 +23,6 @@ fn detect_language(path: &str) -> &'static str {
     let lower_path = path.to_lowercase();
     if lower_path.ends_with(".rs") {
         "rust"
-    } else if lower_path.ends_with(".js") || lower_path.ends_with(".jsx") {
-        "javascript"
-    } else if lower_path.ends_with(".ts") || lower_path.ends_with(".tsx") {
-        "typescript"
     } else if lower_path.ends_with(".py") {
         "python"
     } else if lower_path.ends_with(".html") {
@@ -49,10 +45,6 @@ fn detect_language(path: &str) -> &'static str {
         "kotlin"
     } else if lower_path.ends_with(".swift") {
         "swift"
-    } else if lower_path.ends_with(".vue") {
-        "vue"
-    } else if lower_path.ends_with(".svelte") {
-        "svelte"
     } else if lower_path.ends_with(".php") {
         "php"
     } else if lower_path.ends_with(".cs") {

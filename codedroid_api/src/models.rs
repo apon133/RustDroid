@@ -202,6 +202,8 @@ pub struct PickDirectoryResponse {
 pub struct CreateProjectRequest {
     pub name: String,
     pub language: String,
+    /// Kept for frontend JSON compatibility; the API no longer scaffolds web frameworks.
+    #[allow(dead_code)]
     pub framework: String,
     pub path: String,
 }

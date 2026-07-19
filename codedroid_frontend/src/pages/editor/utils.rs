@@ -32,16 +32,12 @@ pub fn highlight_code(code: &str, ext: &str) -> String {
     let mapped_ext = match normalized.as_str() {
         "rust" => "rs",
         "python" => "py",
-        "javascript" | "js" => "js",
-        "typescript" | "ts" => "ts",
         "golang" | "go" => "go",
         "c" => "c",
         "cpp" | "c++" => "cpp",
         "ruby" | "rb" => "rb",
         "dart" | "kt" | "kotlin" => "java",
-        "tsx" | "jsx" => "js",
         "swift" | "csharp" | "cs" => "cs",
-        "vue" | "svelte" => "html",
         _ => ext,
     };
 
@@ -60,9 +56,7 @@ pub fn highlight_code(code: &str, ext: &str) -> String {
 pub fn highlight_code_lines(code: &str, ext: &str) -> Vec<String> {
     let mapped_ext = match ext {
         "dart" | "kt" => "java",
-        "ts" | "tsx" | "jsx" => "js",
         "swift" | "cs" => "cs",
-        "vue" | "svelte" => "html",
         _ => ext,
     };
 
@@ -98,10 +92,6 @@ pub fn file_to_lsp_lang(filename: &str) -> String {
     match file_extension(filename).to_lowercase().as_str() {
         "rs" => "rust".to_string(),
         "py" => "python".to_string(),
-        "js" => "javascript".to_string(),
-        "jsx" => "jsx".to_string(),
-        "ts" => "typescript".to_string(),
-        "tsx" => "tsx".to_string(),
         "go" => "go".to_string(),
         "c" | "h" => "c".to_string(),
         "cpp" | "hpp" | "cc" => "cpp".to_string(),
@@ -112,8 +102,6 @@ pub fn file_to_lsp_lang(filename: &str) -> String {
         "cs" => "csharp".to_string(),
         "html" | "htm" => "html".to_string(),
         "css" => "css".to_string(),
-        "vue" => "vue".to_string(),
-        "svelte" => "svelte".to_string(),
         _ => "text".to_string(),
     }
 }
@@ -121,20 +109,7 @@ pub fn file_to_lsp_lang(filename: &str) -> String {
 #[allow(dead_code)]
 fn is_web_lang(lang: &str) -> bool {
     let l = lang.to_lowercase();
-    l == "javascript"
-        || l == "typescript"
-        || l == "html"
-        || l == "css"
-        || l == "vue"
-        || l == "svelte"
-        || l == "react"
-        || l == "nextjs"
-        || l == "next.js"
-        || l == "remix"
-        || l == "angular"
-        || l == "vanilla"
-        || l == "jsx"
-        || l == "tsx"
+    l == "html" || l == "css"
 }
 
 pub fn is_project_source_file(filename: &str, _lang: &str) -> bool {
@@ -142,10 +117,6 @@ pub fn is_project_source_file(filename: &str, _lang: &str) -> bool {
     matches!(
         ext.as_str(),
         "rs" | "py"
-            | "js"
-            | "jsx"
-            | "ts"
-            | "tsx"
             | "go"
             | "c"
             | "h"
@@ -160,8 +131,6 @@ pub fn is_project_source_file(filename: &str, _lang: &str) -> bool {
             | "html"
             | "htm"
             | "css"
-            | "vue"
-            | "svelte"
     )
 }
 
@@ -172,9 +141,6 @@ pub fn file_lang_name(name: &str) -> &'static str {
     }
     if lower_name == "go.mod" {
         return "Go Config";
-    }
-    if lower_name == "package.json" {
-        return "Node Config";
     }
     if lower_name == "pubspec.yaml" {
         return "Dart Config";
@@ -197,12 +163,6 @@ pub fn file_lang_name(name: &str) -> &'static str {
         "rs" => "Rust",
         "go" => "Go",
         "py" => "Python",
-        "js" => "JavaScript",
-        "ts" => "TypeScript",
-        "jsx" => "React JS",
-        "tsx" => "React TS",
-        "vue" => "Vue",
-        "svelte" => "Svelte",
         "dart" => "Dart",
         "c" => "C",
         "cpp" => "C++",
@@ -232,13 +192,6 @@ pub fn file_icon(name: &str) -> &'static str {
     if lower_name == "go.mod" || lower_name == "go.sum" || lower_name == "go.work" {
         return "/assets/icons/gomod.svg";
     }
-    if lower_name == "package.json"
-        || lower_name == "package-lock.json"
-        || lower_name == "yarn.lock"
-        || lower_name == "pnpm-lock.yaml"
-    {
-        return "/assets/icons/npm.svg";
-    }
     if lower_name == "pubspec.yaml" || lower_name == "pubspec.lock" {
         return "/assets/icons/yaml.svg";
     }
@@ -267,21 +220,6 @@ pub fn file_icon(name: &str) -> &'static str {
     if lower_name == "gemfile" || lower_name == "gemfile.lock" {
         return "/assets/icons/ruby.svg";
     }
-    if lower_name == "nuxt.config.js" || lower_name == "nuxt.config.ts" {
-        return "/assets/icons/nuxt.svg";
-    }
-    if lower_name == "next.config.js"
-        || lower_name == "next.config.mjs"
-        || lower_name == "next.config.ts"
-    {
-        return "/assets/icons/nextjs.svg";
-    }
-    if lower_name == "angular.json" {
-        return "/assets/icons/angular.svg";
-    }
-    if lower_name == "remix.config.js" || lower_name == "remix.config.ts" {
-        return "/assets/icons/remix.svg";
-    }
     if lower_name == ".gitignore" || lower_name == ".gitattributes" || lower_name == ".gitmodules" {
         return "/assets/icons/git.svg";
     }
@@ -290,12 +228,6 @@ pub fn file_icon(name: &str) -> &'static str {
         "rs" => "/assets/icons/rust.svg",
         "go" => "/assets/icons/go.svg",
         "py" => "/assets/icons/python.svg",
-        "js" => "/assets/icons/javascript.svg",
-        "jsx" => "/assets/icons/react.svg",
-        "ts" => "/assets/icons/typescript.svg",
-        "tsx" => "/assets/icons/react.svg",
-        "vue" => "/assets/icons/vue.svg",
-        "svelte" => "/assets/icons/svelte.svg",
         "dart" => "/assets/icons/dart.svg",
         "c" | "h" => "/assets/icons/c.svg",
         "cpp" | "hpp" | "cc" => "/assets/icons/cpp.svg",

@@ -95,10 +95,6 @@ pub async fn get_diagnostics_handler(
         match lang.as_str() {
             "rust" => format!("file://{}/src/main.rs", project_dir),
             "python" => format!("file://{}/main.py", project_dir),
-            "javascript" => format!("file://{}/main.js", project_dir),
-            "typescript" => format!("file://{}/main.ts", project_dir),
-            "jsx" => format!("file://{}/main.jsx", project_dir),
-            "tsx" => format!("file://{}/main.tsx", project_dir),
             "go" => format!("file://{}/main.go", project_dir),
             "c" => format!("file://{}/main.c", project_dir),
             "cpp" => format!("file://{}/main.cpp", project_dir),
@@ -109,9 +105,6 @@ pub async fn get_diagnostics_handler(
             "csharp" => format!("file://{}/Program.cs", project_dir),
             "html" => format!("file://{}/index.html", project_dir),
             "css" => format!("file://{}/style.css", project_dir),
-            "vue" => format!("file://{}/Component.vue", project_dir),
-            "svelte" => format!("file://{}/Component.svelte", project_dir),
-            "angular" => format!("file://{}/src/app/app.component.html", project_dir),
             _ => format!("file://{}/main.txt", project_dir),
         }
     };
@@ -119,9 +112,6 @@ pub async fn get_diagnostics_handler(
     let lsp_cmd = match lang.as_str() {
         "rust" => Some(("rust-analyzer", vec![])),
         "python" => Some(("pylsp", vec![])),
-        "javascript" | "typescript" | "jsx" | "tsx" => {
-            Some(("typescript-language-server", vec!["--stdio"]))
-        }
         "go" => Some(("gopls", vec![])),
         "c" | "cpp" => Some(("clangd", vec![])),
         "dart" => Some(("dart", vec!["language-server"])),
@@ -131,9 +121,6 @@ pub async fn get_diagnostics_handler(
         "csharp" => Some(("csharp-ls", vec![])),
         "html" => Some(("vscode-html-language-server", vec!["--stdio"])),
         "css" => Some(("vscode-css-language-server", vec!["--stdio"])),
-        "vue" => Some(("vue-language-server", vec!["--stdio"])),
-        "svelte" => Some(("svelteserver", vec!["--stdio"])),
-        "angular" => Some(("ngserver", vec!["--stdio"])),
         _ => None,
     };
     let mut diagnostics = vec![];

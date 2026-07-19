@@ -897,14 +897,6 @@ pub fn EditorPage() -> impl IntoView {
                     "python" if n == "main.py" => best_match = Some(e.name.clone()),
                     "c" if n == "main.c" => best_match = Some(e.name.clone()),
                     "cpp" if n == "main.cpp" => best_match = Some(e.name.clone()),
-                    "javascript" | "typescript"
-                        if n == "main.js"
-                            || n == "main.ts"
-                            || n == "index.js"
-                            || n == "index.ts" =>
-                    {
-                        best_match = Some(e.name.clone())
-                    }
                     "swift" if n.starts_with("sources/") && n.ends_with(".swift") => {
                         best_match = Some(e.name.clone())
                     }
@@ -927,8 +919,6 @@ pub fn EditorPage() -> impl IntoView {
                     "main.ts",
                     "src/main.js",
                     "src/main.ts",
-                    "src/main.jsx",
-                    "src/main.tsx",
                     "index.js",
                     "index.ts",
                     "index.html",

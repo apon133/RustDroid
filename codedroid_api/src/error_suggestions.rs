@@ -197,28 +197,6 @@ pub async fn get_error_suggestions_handler(
         }
     }
 
-    // ── JAVASCRIPT / TYPESCRIPT RULES ──
-    if [
-        "javascript",
-        "typescript",
-        "typescriptreact",
-        "javascriptreact",
-    ]
-    .contains(&payload.language.to_lowercase().as_str())
-    {
-        if msg.contains("cannot find name") {
-            let name = extract_variable_name(&diag.message);
-            if let Some(ref n) = name {
-                suggestions.push(CodeSuggestion {
-                    title: format!("Check spelling or import `{n}`"),
-                    explanation: format!("Variable or symbol `{n}` cannot be found. Verify spelling, declaration, or import state."),
-                    replacement: None,
-                    range: Some(diag.range.clone()),
-                });
-            }
-        }
-    }
-
     // Default Fallback
     if suggestions.is_empty() {
         suggestions.push(CodeSuggestion {

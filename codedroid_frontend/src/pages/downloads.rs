@@ -8,7 +8,6 @@ use web_sys::Event;
 #[derive(Clone, Copy, PartialEq)]
 enum LangCategory {
     Language,
-    Framework,
     Tool,
 }
 
@@ -16,7 +15,6 @@ impl LangCategory {
     fn label(&self) -> &'static str {
         match self {
             LangCategory::Language => "Languages",
-            LangCategory::Framework => "Frameworks",
             LangCategory::Tool => "System Tools",
         }
     }
@@ -27,8 +25,7 @@ struct LangMeta {
     name: &'static str,
     icon: &'static str,
     category: LangCategory,
-    // Key understood by the backend's /install_language endpoint. Frameworks
-    // that share the Node toolchain map to "javascript"/"typescript".
+    // Key understood by the backend's /install_language endpoint.
     backend_key: &'static str,
 }
 
@@ -43,15 +40,6 @@ const LANGUAGES: &[LangMeta] = &[
     LangMeta { name: "Kotlin", icon: "kotlin", category: LangCategory::Language, backend_key: "kotlin" },
     LangMeta { name: "Swift", icon: "swift", category: LangCategory::Language, backend_key: "swift" },
     LangMeta { name: "Ruby", icon: "ruby", category: LangCategory::Language, backend_key: "ruby" },
-    LangMeta { name: "JavaScript", icon: "javascript", category: LangCategory::Language, backend_key: "javascript" },
-    LangMeta { name: "TypeScript", icon: "typescript", category: LangCategory::Language, backend_key: "typescript" },
-    LangMeta { name: "Vanilla JS", icon: "javascript", category: LangCategory::Framework, backend_key: "javascript" },
-    LangMeta { name: "React", icon: "react", category: LangCategory::Framework, backend_key: "javascript" },
-    LangMeta { name: "Vue", icon: "vue", category: LangCategory::Framework, backend_key: "javascript" },
-    LangMeta { name: "Svelte", icon: "svelte", category: LangCategory::Framework, backend_key: "javascript" },
-    LangMeta { name: "Angular", icon: "angular", category: LangCategory::Framework, backend_key: "javascript" },
-    LangMeta { name: "Next.js", icon: "nextjs", category: LangCategory::Framework, backend_key: "javascript" },
-    LangMeta { name: "Remix", icon: "remix", category: LangCategory::Framework, backend_key: "javascript" },
     LangMeta { name: "Git Version Control", icon: "git", category: LangCategory::Tool, backend_key: "git" },
 ];
 
@@ -321,7 +309,7 @@ pub fn DownloadsPage() -> impl IntoView {
             </p>
 
             <div class="tab-bar">
-                {[LangCategory::Language, LangCategory::Framework, LangCategory::Tool].into_iter().map(|c| {
+                {[LangCategory::Language, LangCategory::Tool].into_iter().map(|c| {
                     let tab = tab.clone();
                     view! {
                         <button

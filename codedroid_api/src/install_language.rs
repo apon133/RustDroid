@@ -221,21 +221,6 @@ fn get_spec(lang: &str) -> Option<LangSpec> {
             post_install: &[&["pip3", "install", "python-lsp-server[all]", "pyright"]],
             check_bin: "python3",
         }),
-        "javascript" | "typescript" => Some(LangSpec {
-            termux_pkgs: &["nodejs-lts"],
-            alpine_pkgs: &["nodejs", "npm"],
-            post_install: &[
-                &[
-                    "npm",
-                    "install",
-                    "-g",
-                    "typescript-language-server",
-                    "typescript",
-                ],
-                &["npm", "install", "-g", "vscode-langservers-extracted"],
-            ],
-            check_bin: "node",
-        }),
         "c" | "cpp" => Some(LangSpec {
             termux_pkgs: &["clang", "build-essential"],
             alpine_pkgs: &["gcc", "g++", "musl-dev", "clang", "clang-dev"],
@@ -708,15 +693,6 @@ pub async fn delete_language_handler(
             "python" => {
                 let _ = std::fs::remove_dir_all(format!("{}/.python", home));
                 let _ = std::fs::remove_dir_all(format!("{}/.cache/pip", home));
-            }
-            "javascript" | "typescript" => {
-                let prefix = termux_prefix();
-                let npm_bin = format!("{}/bin/npm", prefix);
-                let _ = Command::new(&npm_bin)
-                    .args(["uninstall", "-g", "typescript-language-server", "typescript", "vscode-langservers-extracted", "@vue/language-server", "svelte-language-server", "@angular/language-server", "@tailwindcss/language-server"])
-                    .output();
-                let _ = Command::new(&npm_bin).args(["cache", "clean", "--force"]).output();
-                let _ = std::fs::remove_dir_all(format!("{}/.npm", home));
             }
             "kotlin" => {
                 let _ = std::fs::remove_dir_all(format!("{}/.kotlin-language-server", home));

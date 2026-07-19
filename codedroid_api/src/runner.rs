@@ -222,9 +222,6 @@ fn spawn_dev_server(project_dir: &str) -> CodeResponse {
 }
 
 fn detect_dev_command(project_dir: &str) -> String {
-    if Path::new(&format!("{}/pnpm-lock.yaml", project_dir)).exists() {
-        return "pnpm run dev".to_string();
-    }
     if Path::new(&format!("{}/yarn.lock", project_dir)).exists() {
         return "yarn dev".to_string();
     }
@@ -233,7 +230,7 @@ fn detect_dev_command(project_dir: &str) -> String {
     {
         return "bun run dev".to_string();
     }
-    "npm run dev".to_string()
+    String::new()
 }
 
 fn extract_url_from_line(line: &str) -> Option<String> {
@@ -297,8 +294,6 @@ fn resolve_terminal_command(project_dir: &str, lang: &str, file_path: Option<&st
                 "c" => "c",
                 "cpp" | "cc" => "cpp",
                 "kt" => "kotlin",
-                "js" => "javascript",
-                "ts" | "tsx" => "typescript",
                 "dart" => "dart",
                 "scala" => "scala",
                 "hs" => "haskell",
@@ -339,10 +334,6 @@ fn resolve_terminal_command(project_dir: &str, lang: &str, file_path: Option<&st
                     "kotlinc {} -include-runtime -d app.jar && java -jar app.jar",
                     escaped_fp
                 )
-            }
-            "javascript" if fp.ends_with(".js") => return format!("node {}", escaped_fp),
-            "typescript" if fp.ends_with(".ts") || fp.ends_with(".tsx") => {
-                return format!("npx tsx {}", escaped_fp)
             }
             "dart" if fp.ends_with(".dart") => return format!("dart run {}", escaped_fp),
             "scala" if fp.ends_with(".scala") => return format!("scala {}", escaped_fp),
@@ -387,24 +378,6 @@ fn resolve_terminal_command(project_dir: &str, lang: &str, file_path: Option<&st
         "swift" => "swift run".to_string(),
         "scala" => "scala run".to_string(),
         "haskell" => "runhaskell main.hs".to_string(),
-        "javascript" => {
-            if Path::new(&format!("{}/package.json", project_dir)).is_file() {
-                "npm start".to_string()
-            } else if Path::new(&format!("{}/index.js", project_dir)).is_file() {
-                "node index.js".to_string()
-            } else {
-                "node main.js".to_string()
-            }
-        }
-        "typescript" => {
-            if Path::new(&format!("{}/package.json", project_dir)).is_file() {
-                "npm run dev".to_string()
-            } else if Path::new(&format!("{}/index.ts", project_dir)).is_file() {
-                "npx ts-node index.ts".to_string()
-            } else {
-                "npx ts-node main.ts".to_string()
-            }
-        }
         other => format!("echo 'No run command configured for {}'", other),
     }
 }

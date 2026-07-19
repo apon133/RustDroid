@@ -160,7 +160,6 @@ async fn live_server_handler(
             let mime_type = match extension.to_lowercase().as_str() {
                 "html" | "htm" => "text/html",
                 "css" => "text/css",
-                "js" => "application/javascript",
                 "json" => "application/json",
                 "png" => "image/png",
                 "jpg" | "jpeg" => "image/jpeg",

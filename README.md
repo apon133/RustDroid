@@ -24,7 +24,7 @@
   <img src="https://img.shields.io/badge/PRs-welcome-brightgreen?style=for-the-badge" alt="PRs Welcome">
 </p>
 
-> **Free, open-source mobile IDE and code execution engine** — write, compile, run, and debug Python, Rust, Go, JavaScript, Java, C++, and 13+ languages directly on your Android or iOS device. No laptop needed, running with bare-metal performance.
+> **Free, open-source mobile IDE and code execution engine** — write, compile, run, and debug Python, Rust, Go, C++, and 10 languages directly on your Android or iOS device. No laptop needed, running with bare-metal performance.
 
 <p align="center">
   <a href="https://codedroid.netlify.app" target="_blank">
@@ -71,7 +71,7 @@
 
 CodeDroid is a high-performance **mobile programming environment** that compiles and runs your code directly on-device with zero virtualization. It is built as three integrated modules:
 
-1. **`codedroid_api` (Backend Engine)**: A lightweight, multi-threaded server written in **Rust (Axum)**. It directly invokes system compilers (`rustc`, `gcc`, `kotlinc`, `javac`, etc.), manages asynchronous execution streams, coordinates multiple concurrent Language Server Protocol (LSP) instances, and handles local dependency installation.
+1. **`codedroid_api` (Backend Engine)**: A lightweight, multi-threaded server written in **Rust (Axum)**. It directly invokes system compilers (`rustc`, `gcc`, `kotlinc`, etc.), manages asynchronous execution streams, coordinates multiple concurrent Language Server Protocol (LSP) instances, and handles local dependency installation.
 2. **`codedroid_frontend` (Web IDE)**: A reactive, mobile-first IDE built using the **Leptos** web framework and compiled to **WebAssembly (WASM)**. It runs entirely inside any web browser (Safari, Chrome, Firefox) and utilizes high-performance code-rendering pipelines to provide syntax highlighting, bracket matching, file drawers, autocomplete drop-downs, and compiler error overlays.
 3. **`apps` (Native Wrappers)**: Cross-platform native wrappers bundling the WebAssembly frontend. Includes **Tauri** for desktop platforms (macOS, Windows, Linux) and **Flutter** for mobile platforms (Android) running a lightweight, local web server background task to bypass browser WebAssembly restrictions.
 
@@ -105,8 +105,7 @@ Unlike typical cloud-based sandboxes or emulated JS runtimes, CodeDroid exposes 
 *   **Rich Media & Document Viewers**: Native tab views to render images, video playback, and audio files directly, alongside a side-by-side Markdown layout editor and previewer.
 *   **LSP-powered IntelliSense**: Floating completion panels, in-line diagnostics, hover tooltips, definition lookups, and references. Automatically hides bloated metadata subpanels on narrow screens to prevent viewport clipping.
 *   **Save-Triggered Synchronization**: Supports immediate file-writing to the host disk on save, triggering automatic LSP change notifications (`textDocument/didChange` & `textDocument/didSave`) which instantly update error diagnostics.
-*   **Modern Web Framework Scaffolding**: Bootstrap web apps with optimized templates for React (Vite), Vue (Vite), Svelte (Vite), Next.js (App Router), Remix, Angular, and Blank templates.
-*   **Live Web Preview & Cross-Device Refresh**: Automatically scans development server stdout logs (e.g. Vite, Next.js) for local addresses, launches an in-IDE browser viewport with manual/auto reload, and translates local loops (127.0.0.1) into LAN IPs so iOS and tablet clients can access previews.
+
 *   **Advanced File Manager**: Create, copy, paste, delete, move, or rename files and directories. Full recursive operations synchronized instantly to local disk and LocalStorage states.
 *   **Persistent Editor State**: Restores open file tabs, split views, active cursor position, and panel visibility structures when reloading.
 *   **Offline Fallback Mode**: Works entirely offline with local-first file caching. If the LSP is unavailable, CodeDroid falls back to an internal regex token parser to provide syntax-matching autocomplete suggestions.
@@ -240,54 +239,6 @@ Full Go compilation toolchain and suggestions on-device.
     pkg install gopls
     ```
 *   **Usage**: Open any folder containing `go.mod`, edit `.go` files, and completions will populate.
-
----
-
-### 🌐 JavaScript & TypeScript
-Supports Node.js tools, React, Vue, Svelte, and Next.js.
-*   **Runtime**: Install Node.js LTS:
-    ```bash
-    pkg install nodejs-lts
-    ```
-*   **Language Server (LSP)**: Install the TypeScript LSP globally using npm:
-    ```bash
-    npm install -g typescript-language-server typescript
-    ```
-*   **JS Projects**: Create a `jsconfig.json` or `tsconfig.json` at your project root to assist type-inference resolutions.
-
----
-
-### 🧡 Svelte
-Scaffold and edit Svelte/Vite templates with custom diagnostics.
-*   **Language Server (LSP)**: Install Svelte tools:
-    ```bash
-    npm install -g svelte-language-server typescript
-    ```
-*   **Usage**: Open any `.svelte` file inside a Vite-scaffolded directory for autocomplete in markup, `<script>`, and `<style>` blocks.
-
----
-
-### 💚 Vue
-Support Vue 3 SFC files.
-*   **Language Server (LSP)**: Install Volar Vue language tools:
-    ```bash
-    npm install -g @vue/language-server typescript
-    ```
-*   **Usage**: Create or open a `.vue` project. Hybrid type resolutions are managed automatically by the backend.
-
----
-
-### ☕ Java
-Compile and run Java class hierarchies.
-*   **Java Runtime & Compiler**: Install the OpenJDK package:
-    ```bash
-    pkg install openjdk-17
-    ```
-*   **Language Server (LSP)**: Install the Eclipse JDT Language Server (`jdtls`):
-    ```bash
-    pkg install jdtls
-    ```
-*   **Usage**: Edit `.java` files; classes compile automatically inside CodeDroid's runner on run.
 
 ---
 

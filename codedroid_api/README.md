@@ -4,7 +4,7 @@ This is the backend server for **CodeDroid**, a high-performance code execution 
 
 ## Features
 
-- **Multi-language Support**: Executes code in 13+ languages including Rust, Python, Go, C++, etc.
+- **Multi-language Support**: Executes code in 10 languages including Rust, Python, Go, C++, etc.
 - **LSP Integration**: Provides real-time code completions via language servers (rust-analyzer, clangd, gopls, etc.).
 - **Process Management**: Handles long-running processes (like dev servers) with PID-based control.
 - **Package Management**: Automatically installs dependencies using `npm`, `pip`, `cargo`, and more.

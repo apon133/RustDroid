@@ -86,11 +86,8 @@ pub struct LspClient {
 
 impl LspClient {
     pub fn new<A: AsRef<str> + std::fmt::Debug>(cmd: &str, args: &[A], root_uri: Option<&str>) -> std::io::Result<Self> {
-        let is_node_lsp = cmd.ends_with("typescript-language-server")
-            || cmd.ends_with("vscode-html-language-server")
+        let is_node_lsp = cmd.ends_with("vscode-html-language-server")
             || cmd.ends_with("vscode-css-language-server")
-            || cmd.ends_with("vue-language-server")
-            || cmd.ends_with("svelteserver")
             || cmd.ends_with("ngserver");
         // ponytail: kotlin-language-server is a JVM binary, not a Node script.
         // Running it via `node` causes instant broken pipe.
@@ -377,19 +374,7 @@ impl LspClient {
             child: child_arc,
         };
 
-        let init_options =
-            if cmd.contains("typescript") || cmd.contains("vtsls") || cmd.contains("volar") {
-                json!({
-                    "typescript": {
-                        "tsdk": crate::utils::resolve_typescript_sdk()
-                    },
-                    "vue": {
-                        "hybridMode": false
-                    }
-                })
-            } else {
-                json!({})
-            };
+        let init_options = json!({});
 
         let init_req = json!({
             "jsonrpc": "2.0",
@@ -821,10 +806,6 @@ impl LspClient {
     ) -> std::io::Result<()> {
         let lang_lower = lang.to_lowercase();
         let lsp_lang = match lang_lower.as_str() {
-            "jsx" => "javascriptreact",
-            "tsx" => "typescriptreact",
-            "js" => "javascript",
-            "ts" => "typescript",
             other => other,
         };
         if !self.opened_files.contains(file_uri) {
@@ -1220,49 +1201,6 @@ pub fn fallback_symbols(code: &str, lang: &str) -> Vec<DocumentSymbolResponse> {
                     }
                 }
             }
-            "javascript" | "typescript" | "jsx" | "tsx" => {
-                if line_trimmed.starts_with("function ") || line_trimmed.contains(" function ") {
-                    if let Some(name) = extract_js_name(line_trimmed, "function") {
-                        symbols.push(DocumentSymbolResponse {
-                            name,
-                            kind: 12, // Function
-                            line: i as u32,
-                            character: line.find("function").unwrap_or(0) as u32,
-                            container_name: None,
-                        });
-                    }
-                } else if line_trimmed.starts_with("class ") || line_trimmed.contains(" class ") {
-                    if let Some(name) = extract_js_name(line_trimmed, "class") {
-                        symbols.push(DocumentSymbolResponse {
-                            name,
-                            kind: 5, // Class
-                            line: i as u32,
-                            character: line.find("class").unwrap_or(0) as u32,
-                            container_name: None,
-                        });
-                    }
-                } else if line_trimmed.starts_with("const ")
-                    || line_trimmed.starts_with("let ")
-                    || line_trimmed.starts_with("var ")
-                {
-                    if line_trimmed.contains("=>") {
-                        let parts: Vec<&str> = line_trimmed.split('=').collect();
-                        if !parts.is_empty() {
-                            let decl = parts[0].trim();
-                            let name = decl.split_whitespace().last().unwrap_or("").trim();
-                            if !name.is_empty() {
-                                symbols.push(DocumentSymbolResponse {
-                                    name: name.to_string(),
-                                    kind: 12, // Function (Arrow Function)
-                                    line: i as u32,
-                                    character: (line.len() - line_trimmed.len()) as u32,
-                                    container_name: None,
-                                });
-                            }
-                        }
-                    }
-                }
-            }
             "go" => {
                 if line_trimmed.starts_with("func ") {
                     let rest = &line_trimmed[5..];
@@ -1334,16 +1272,3 @@ fn extract_rust_name(line: &str, keyword: &str) -> Option<String> {
     None
 }
 
-fn extract_js_name(line: &str, keyword: &str) -> Option<String> {
-    if let Some(idx) = line.find(keyword) {
-        let after = &line[idx + keyword.len()..].trim();
-        let name = after
-            .split(|c: char| c == '(' || c == '{' || c == '<' || c == ' ' || c == ';')
-            .next()?
-            .trim();
-        if !name.is_empty() {
-            return Some(name.to_string());
-        }
-    }
-    None
-}

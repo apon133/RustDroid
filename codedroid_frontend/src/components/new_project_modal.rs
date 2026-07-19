@@ -16,18 +16,6 @@ pub const LANGUAGES: &[(&str, &str)] = &[
     ("kotlin", "Kotlin"),
     ("swift", "Swift"),
     ("ruby", "Ruby"),
-    ("javascript", "JavaScript"),
-    ("typescript", "TypeScript"),
-];
-
-pub const FRAMEWORKS: &[(&str, &str, &str)] = &[
-    ("vanilla", "Vanilla JS", "Pure JavaScript"),
-    ("react", "React", "Vite + React"),
-    ("vue", "Vue", "Vite + Vue"),
-    ("svelte", "Svelte", "Vite + Svelte"),
-    ("angular", "Angular", "Angular CLI"),
-    ("nextjs", "Next.js", "Full-stack React"),
-    ("remix", "Remix", "Web Standards"),
 ];
 
 // ─── Props ────────────────────────────────────────────────────────────────
@@ -46,8 +34,7 @@ pub fn NewProjectModal(
 ) -> impl IntoView {
     let name = RwSignal::new(String::new());
     let lang = RwSignal::new("blank".to_string());
-    let framework = RwSignal::new("vanilla".to_string());
-    let active_tab = RwSignal::new(0usize); // 0 = Language, 1 = Web Framework, 2 = Git Clone
+    let active_tab = RwSignal::new(0usize); // 0 = Language, 1 = Git Clone
     let clone_url = RwSignal::new(String::new());
     let is_cloning = RwSignal::new(false);
     let is_creating = RwSignal::new(false);
@@ -56,15 +43,8 @@ pub fn NewProjectModal(
 
     let is_loading = move || is_cloning.get() || is_creating.get();
 
-    // When switching to Web Framework tab, force JS
     let on_tab = move |idx: usize| {
         active_tab.set(idx);
-        if idx == 1 {
-            let l = lang.get_untracked();
-            if l != "javascript" && l != "typescript" {
-                lang.set("javascript".to_string());
-            }
-        }
     };
 
     let create = move |_: MouseEvent| {
@@ -93,7 +73,7 @@ pub fn NewProjectModal(
         };
 
         let tab = active_tab.get_untracked();
-        if tab == 2 {
+        if tab == 1 {
             // Git Clone logic
             let url = clone_url.get_untracked();
             if url.trim().is_empty() {
@@ -130,11 +110,6 @@ pub fn NewProjectModal(
                 }
             });
         } else {
-            let fw = if tab == 1 {
-                framework.get_untracked()
-            } else {
-                "none".to_string()
-            };
             let lg = lang.get_untracked();
 
             is_creating.set(true);
@@ -147,7 +122,7 @@ pub fn NewProjectModal(
                 let req = api::CreateProjectRequest {
                     name: proj_name_clone.clone(),
                     language: lg.clone(),
-                    framework: fw.clone(),
+                    framework: "none".to_string(),
                     path: proj_path_clone.clone(),
                 };
                 let res = api::create_project_api(req).await;
@@ -157,7 +132,7 @@ pub fn NewProjectModal(
                             on_create_project.run(NewProjectResult {
                                 name: proj_name_clone,
                                 lang: lg,
-                                framework: fw,
+                                framework: "none".to_string(),
                                 path: proj_path_clone,
                             });
                         } else {
@@ -254,11 +229,6 @@ pub fn NewProjectModal(
                             class=move || if active_tab.get() == 1 { "tab-btn active" } else { "tab-btn" }
                             disabled=move || is_loading()
                             on:click=move |_| on_tab(1)
-                        >"Web Framework"</button>
-                        <button
-                            class=move || if active_tab.get() == 2 { "tab-btn active" } else { "tab-btn" }
-                            disabled=move || is_loading()
-                            on:click=move |_| on_tab(2)
                         >"Git Clone"</button>
                     </div>
 
@@ -280,33 +250,8 @@ pub fn NewProjectModal(
                         </div>
                     </div>
 
-                    // Framework list
-                    <div class=move || if active_tab.get() == 1 { "tab-panel active" } else { "tab-panel" }>
-                        <div class="fw-panel-list">
-                            {FRAMEWORKS.iter().map(|(id, name_fw, desc)| {
-                                let id = *id;
-                                let name_fw = *name_fw;
-                                let desc = *desc;
-                                view! {
-                                    <div
-                                        class=move || if framework.get() == id { "fw-item selected" } else { "fw-item" }
-                                        on:click=move |_| {
-                                            framework.set(id.to_string());
-                                            lang.set("javascript".to_string());
-                                        }
-                                    >
-                                        <div>
-                                            <div class="fw-item-name">{name_fw}</div>
-                                            <div class="fw-item-desc">{desc}</div>
-                                        </div>
-                                    </div>
-                                }
-                            }).collect_view()}
-                        </div>
-                    </div>
-
                     // Git Clone input panel
-                    <div class=move || if active_tab.get() == 2 { "tab-panel active" } else { "tab-panel" }>
+                    <div class=move || if active_tab.get() == 1 { "tab-panel active" } else { "tab-panel" }>
                         <div class="input-group" style="margin-top:12px;">
                             <label>"Repository URL"</label>
                             <input
@@ -374,7 +319,7 @@ pub fn NewProjectModal(
                         "Cancel"
                     </button>
                     <button class="btn btn-primary" on:click=create disabled=move || is_loading() || name.get().trim().is_empty()>
-                        {move || if is_cloning.get() { "Cloning..." } else if is_creating.get() { "Creating..." } else if active_tab.get() == 2 { "Clone & Create" } else { "Create Project" }}
+                        {move || if is_cloning.get() { "Cloning..." } else if is_creating.get() { "Creating..." } else if active_tab.get() == 1 { "Clone & Create" } else { "Create Project" }}
                     </button>
                 </div>
             </div>

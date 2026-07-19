@@ -12,12 +12,6 @@ Welcome to the CodeDroid documentation! Below you'll find setup guides for every
 |---|---|---|---|
 | HTML | `.html` | `vscode-html-language-server` | [📄 html.md](languages/html.md) |
 | CSS | `.css` | `vscode-css-language-server` | [📄 css.md](languages/css.md) |
-| JavaScript | `.js` | `typescript-language-server` | [📄 javascript.md](languages/javascript.md) |
-| TypeScript | `.ts` | `typescript-language-server` | [📄 typescript.md](languages/typescript.md) |
-| JSX (React) | `.jsx` | `typescript-language-server` | [📄 jsx.md](languages/jsx.md) |
-| TSX (React + TS) | `.tsx` | `typescript-language-server` | [📄 tsx.md](languages/tsx.md) |
-| Vue | `.vue` | `vue-language-server` | [📄 vue.md](languages/vue.md) |
-| Svelte | `.svelte` | `svelteserver` | [📄 svelte.md](languages/svelte.md) |
 
 ---
 
@@ -40,7 +34,6 @@ Welcome to the CodeDroid documentation! Below you'll find setup guides for every
 | Dart / Flutter | `.dart` | `dart language-server` | [📄 dart.md](languages/dart.md) |
 | Swift | `.swift` | `sourcekit-lsp` | [📄 swift.md](languages/swift.md) |
 | Kotlin | `.kt` | `kotlin-language-server` | [📄 kotlin.md](languages/kotlin.md) |
-| Java | `.java` | `jdtls` | [📄 java.md](languages/java.md) |
 
 ---
 
@@ -62,8 +55,8 @@ Welcome to the CodeDroid documentation! Below you'll find setup guides for every
 
 Every guide follows the same simple 3–5 step process:
 
-1. **Install Node.js or runtime** via `pkg install`
-2. **Install the LSP server** via `npm install -g` or language-specific package manager
+1. **Install the language runtime/compiler** via `pkg install`
+2. **Install the LSP server** via the language-specific package manager
 3. **Create or open a project** in CodeDroid Web IDE
 4. **Start typing** — completions appear automatically!
 
