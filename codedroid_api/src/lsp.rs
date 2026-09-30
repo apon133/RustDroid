@@ -806,6 +806,8 @@ impl LspClient {
     ) -> std::io::Result<()> {
         let lang_lower = lang.to_lowercase();
         let lsp_lang = match lang_lower.as_str() {
+            "js" => "javascript",
+            "ts" => "typescript",
             other => other,
         };
         if !self.opened_files.contains(file_uri) {
@@ -1249,6 +1251,62 @@ pub fn fallback_symbols(code: &str, lang: &str) -> Vec<DocumentSymbolResponse> {
                             character: (line.len() - line_trimmed.len()) as u32,
                             container_name: None,
                         });
+                    }
+                }
+            }
+            "javascript" | "js" | "typescript" | "ts" => {
+                if line_trimmed.starts_with("function ") {
+                    let rest = &line_trimmed[9..];
+                    if let Some(name) = rest.split('(').next() {
+                        let name = name.trim().to_string();
+                        if !name.is_empty() {
+                            symbols.push(DocumentSymbolResponse {
+                                name,
+                                kind: 12, // Function
+                                line: i as u32,
+                                character: (line.len() - line_trimmed.len()) as u32,
+                                container_name: None,
+                            });
+                        }
+                    }
+                } else if line_trimmed.starts_with("class ") {
+                    let rest = &line_trimmed[6..];
+                    if let Some(name) = rest.split(|c: char| c == ' ' || c == '{' || c == ':').next()
+                    {
+                        let name = name.trim().to_string();
+                        if !name.is_empty() {
+                            symbols.push(DocumentSymbolResponse {
+                                name,
+                                kind: 5, // Class
+                                line: i as u32,
+                                character: (line.len() - line_trimmed.len()) as u32,
+                                container_name: None,
+                            });
+                        }
+                    }
+                } else if line_trimmed.starts_with("const ")
+                    || line_trimmed.starts_with("let ")
+                    || line_trimmed.starts_with("var ")
+                {
+                    let kw = if line_trimmed.starts_with("const ") {
+                        "const "
+                    } else if line_trimmed.starts_with("let ") {
+                        "let "
+                    } else {
+                        "var "
+                    };
+                    let rest = &line_trimmed[kw.len()..];
+                    if let Some(name) = rest.split(|c: char| c == ' ' || c == '=' || c == ':').next() {
+                        let name = name.trim().to_string();
+                        if !name.is_empty() {
+                            symbols.push(DocumentSymbolResponse {
+                                name,
+                                kind: 13, // Constant
+                                line: i as u32,
+                                character: (line.len() - line_trimmed.len()) as u32,
+                                container_name: None,
+                            });
+                        }
                     }
                 }
             }

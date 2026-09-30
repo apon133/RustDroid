@@ -266,6 +266,21 @@ Build Dart CLI programs and scripts.
 
 ---
 
+### 🟨 JavaScript & 🔷 TypeScript
+Full Node.js scripting and type-safe TS development with IntelliSense.
+*   **Runtime & Toolset**: Install Node.js (bundles `npm`):
+    ```bash
+    pkg install nodejs
+    ```
+*   **Language Server (LSP)**: Install `typescript-language-server` plus the TypeScript compiler via npm:
+    ```bash
+    npm install -g typescript typescript-language-server
+    ```
+    CodeDroid automatically hooks into `typescript-language-server` (over the LSP `--stdio` transport) for both `.js` and `.ts` files, providing completions, hover docs, diagnostics, and go-to-definition.
+*   **Usage**: Create a `main.js` (JavaScript) or `main.ts` (TypeScript) file. For TypeScript projects, `tsconfig.json` is generated automatically and diagnostics honor `noImplicitAny` and `"strict"`.
+
+---
+
 ### 💎 Ruby
 Execute scripts and resolve Gems.
 *   **Ruby Runtime**: Install ruby:

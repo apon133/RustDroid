@@ -197,6 +197,87 @@ pub async fn get_error_suggestions_handler(
         }
     }
 
+    // ── JAVASCRIPT / TYPESCRIPT RULES ──
+    if matches!(
+        payload.language.to_lowercase().as_str(),
+        "javascript" | "js" | "typescript" | "ts"
+    ) {
+        // Rule 1: Cannot find name '<x>' (TS2304) — missing import / typo / scope
+        if msg.contains("cannot find name") {
+            let var_name = extract_variable_name(&diag.message);
+            if let Some(ref name) = var_name {
+                suggestions.push(CodeSuggestion {
+                    title: format!("Import or define `{}`", name),
+                    explanation: format!(
+                        "`{}` is not in scope. It may be missing an `import` statement, a missing package install (`npm install {}`), or a typo.",
+                        name, name
+                    ),
+                    replacement: None,
+                    range: Some(diag.range.clone()),
+                });
+            }
+        }
+
+        // Rule 2: Type declarations / `any` — encourage typing
+        if msg.contains("implicitly has an 'any' type") || msg.contains("no implicit any") {
+            let code_snippet = get_code_at_range(code, &diag.range);
+            suggestions.push(CodeSuggestion {
+                title: "Add an explicit type annotation".to_string(),
+                explanation: "TypeScript's `noImplicitAny` is enabled. Annotate the parameter/identifier with an explicit type (e.g. `: string`) or disable `noImplicitAny` in tsconfig.".to_string(),
+                replacement: if code_snippet.is_empty() {
+                    None
+                } else {
+                    Some(format!("{}: any", code_snippet))
+                },
+                range: Some(diag.range.clone()),
+            });
+        }
+
+        // Rule 3: Property does not exist on type (TS2339)
+        if msg.contains("does not exist on type") {
+            let code_snippet = get_code_at_range(code, &diag.range);
+            suggestions.push(CodeSuggestion {
+                title: "Add the missing property or cast".to_string(),
+                explanation: "The property or method is not declared on the type. Add it to the interface/type, or cast with `as unknown as <Type>` if it is present at runtime.".to_string(),
+                replacement: if code_snippet.is_empty() {
+                    None
+                } else {
+                    Some(format!("({}).toString()", code_snippet))
+                },
+                range: Some(diag.range.clone()),
+            });
+        }
+
+        // Rule 4: Module not found / cannot find module (TS2307)
+        if msg.contains("cannot find module") {
+            let module_name = extract_variable_name(&diag.message);
+            if let Some(ref m) = module_name {
+                suggestions.push(CodeSuggestion {
+                    title: format!("Install or import module `{}`", m),
+                    explanation: format!(
+                        "The module `{}` cannot be resolved. Run `npm install {}` (or `npm install -D @types/{}` for typings) and ensure it is listed in package.json.",
+                        m, m, m
+                    ),
+                    replacement: None,
+                    range: Some(diag.range.clone()),
+                });
+            }
+        }
+
+        // Rule 5: 'X' is declared but its value is never read (TS6133)
+        if msg.contains("declared but its value is never read") {
+            let var_name = extract_variable_name(&diag.message);
+            if let Some(ref name) = var_name {
+                suggestions.push(CodeSuggestion {
+                    title: format!("Prefix unused `{}` with underscore", name),
+                    explanation: "Prefixing the identifier with `_` (e.g. `_{}`) silences the unused-variable warning in TypeScript.".to_string(),
+                    replacement: Some(format!("_{}", name)),
+                    range: Some(diag.range.clone()),
+                });
+            }
+        }
+    }
+
     // Default Fallback
     if suggestions.is_empty() {
         suggestions.push(CodeSuggestion {

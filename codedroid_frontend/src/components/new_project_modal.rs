@@ -16,6 +16,8 @@ pub const LANGUAGES: &[(&str, &str)] = &[
     ("kotlin", "Kotlin"),
     ("swift", "Swift"),
     ("ruby", "Ruby"),
+    ("javascript", "JavaScript"),
+    ("typescript", "TypeScript"),
 ];
 
 // ─── Props ────────────────────────────────────────────────────────────────

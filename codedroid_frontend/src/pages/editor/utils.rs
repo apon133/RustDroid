@@ -102,6 +102,8 @@ pub fn file_to_lsp_lang(filename: &str) -> String {
         "cs" => "csharp".to_string(),
         "html" | "htm" => "html".to_string(),
         "css" => "css".to_string(),
+        "js" | "jsx" | "mjs" | "cjs" => "javascript".to_string(),
+        "ts" | "tsx" => "typescript".to_string(),
         _ => "text".to_string(),
     }
 }
@@ -128,9 +130,15 @@ pub fn is_project_source_file(filename: &str, _lang: &str) -> bool {
             | "kt"
             | "swift"
             | "cs"
-            | "html"
+            |         "html"
             | "htm"
             | "css"
+            | "js"
+            | "jsx"
+            | "mjs"
+            | "cjs"
+            | "ts"
+            | "tsx"
     )
 }
 
@@ -175,6 +183,8 @@ pub fn file_lang_name(name: &str) -> &'static str {
         "rb" => "Ruby",
         "html" => "HTML",
         "css" => "CSS",
+        "js" | "jsx" | "mjs" | "cjs" => "JavaScript",
+        "ts" | "tsx" => "TypeScript",
         "toml" => "TOML",
         "yaml" | "yml" => "YAML",
         "json" => "JSON",
@@ -242,6 +252,8 @@ pub fn file_icon(name: &str) -> &'static str {
         "md" | "markdown" => "/assets/icons/markdown.svg",
         "html" => "/assets/icons/html.svg",
         "css" => "/assets/icons/css.svg",
+        "js" | "jsx" | "mjs" | "cjs" => "/assets/icons/javascript.svg",
+        "ts" | "tsx" => "/assets/icons/typescript.svg",
         "sh" | "bash" => "/assets/icons/shell.svg",
         _ => "/assets/icons/generic.svg",
     }

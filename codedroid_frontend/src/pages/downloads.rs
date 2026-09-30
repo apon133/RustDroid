@@ -40,6 +40,8 @@ const LANGUAGES: &[LangMeta] = &[
     LangMeta { name: "Kotlin", icon: "kotlin", category: LangCategory::Language, backend_key: "kotlin" },
     LangMeta { name: "Swift", icon: "swift", category: LangCategory::Language, backend_key: "swift" },
     LangMeta { name: "Ruby", icon: "ruby", category: LangCategory::Language, backend_key: "ruby" },
+    LangMeta { name: "JavaScript", icon: "javascript", category: LangCategory::Language, backend_key: "javascript" },
+    LangMeta { name: "TypeScript", icon: "typescript", category: LangCategory::Language, backend_key: "typescript" },
     LangMeta { name: "Git Version Control", icon: "git", category: LangCategory::Tool, backend_key: "git" },
 ];
 

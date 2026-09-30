@@ -105,6 +105,8 @@ pub async fn get_diagnostics_handler(
             "csharp" => format!("file://{}/Program.cs", project_dir),
             "html" => format!("file://{}/index.html", project_dir),
             "css" => format!("file://{}/style.css", project_dir),
+            "javascript" | "js" => format!("file://{}/main.js", project_dir),
+            "typescript" | "ts" => format!("file://{}/main.ts", project_dir),
             _ => format!("file://{}/main.txt", project_dir),
         }
     };
@@ -121,6 +123,9 @@ pub async fn get_diagnostics_handler(
         "csharp" => Some(("csharp-ls", vec![])),
         "html" => Some(("vscode-html-language-server", vec!["--stdio"])),
         "css" => Some(("vscode-css-language-server", vec!["--stdio"])),
+        "javascript" | "js" | "typescript" | "ts" => {
+            Some(("typescript-language-server", vec!["--stdio"]))
+        }
         _ => None,
     };
     let mut diagnostics = vec![];

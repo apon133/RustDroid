@@ -449,6 +449,8 @@ pub async fn get_completions(Json(payload): Json<CompletionRequest>) -> Json<Com
             "csharp" => format!("file://{}/Program.cs", project_dir),
             "html" => format!("file://{}/index.html", project_dir),
             "css" => format!("file://{}/style.css", project_dir),
+            "javascript" | "js" => format!("file://{}/main.js", project_dir),
+            "typescript" | "ts" => format!("file://{}/main.ts", project_dir),
             _ => format!("file://{}/main.txt", project_dir),
         }
     };
@@ -465,6 +467,9 @@ pub async fn get_completions(Json(payload): Json<CompletionRequest>) -> Json<Com
         "csharp" => Some(("csharp-ls", vec![])),
         "html" => Some(("vscode-html-language-server", vec!["--stdio"])),
         "css" => Some(("vscode-css-language-server", vec!["--stdio"])),
+        "javascript" | "js" | "typescript" | "ts" => {
+            Some(("typescript-language-server", vec!["--stdio"]))
+        }
         _ => None,
     };
 
@@ -866,6 +871,8 @@ pub async fn get_symbols(Json(payload): Json<SymbolsRequest>) -> Json<SymbolsRes
             "csharp" => format!("file://{}/Program.cs", project_dir),
             "html" => format!("file://{}/index.html", project_dir),
             "css" => format!("file://{}/style.css", project_dir),
+            "javascript" | "js" => format!("file://{}/main.js", project_dir),
+            "typescript" | "ts" => format!("file://{}/main.ts", project_dir),
             _ => format!("file://{}/main.txt", project_dir),
         }
     };
@@ -882,6 +889,9 @@ pub async fn get_symbols(Json(payload): Json<SymbolsRequest>) -> Json<SymbolsRes
         "csharp" => Some(("csharp-ls", vec![])),
         "html" => Some(("vscode-html-language-server", vec!["--stdio"])),
         "css" => Some(("vscode-css-language-server", vec!["--stdio"])),
+        "javascript" | "js" | "typescript" | "ts" => {
+            Some(("typescript-language-server", vec!["--stdio"]))
+        }
         _ => None,
     };
 
@@ -975,6 +985,8 @@ pub async fn get_definition(Json(payload): Json<DefinitionRequest>) -> Json<Defi
             "csharp" => format!("file://{}/Program.cs", project_dir),
             "html" => format!("file://{}/index.html", project_dir),
             "css" => format!("file://{}/style.css", project_dir),
+            "javascript" | "js" => format!("file://{}/main.js", project_dir),
+            "typescript" | "ts" => format!("file://{}/main.ts", project_dir),
             _ => format!("file://{}/main.txt", project_dir),
         }
     };
@@ -991,6 +1003,9 @@ pub async fn get_definition(Json(payload): Json<DefinitionRequest>) -> Json<Defi
         "csharp" => Some(("csharp-ls", vec![])),
         "html" => Some(("vscode-html-language-server", vec!["--stdio"])),
         "css" => Some(("vscode-css-language-server", vec!["--stdio"])),
+        "javascript" | "js" | "typescript" | "ts" => {
+            Some(("typescript-language-server", vec!["--stdio"]))
+        }
         _ => None,
     };
 
@@ -1086,6 +1101,8 @@ pub async fn get_references(Json(payload): Json<ReferencesRequest>) -> Json<Refe
             "csharp" => format!("file://{}/Program.cs", project_dir),
             "html" => format!("file://{}/index.html", project_dir),
             "css" => format!("file://{}/style.css", project_dir),
+            "javascript" | "js" => format!("file://{}/main.js", project_dir),
+            "typescript" | "ts" => format!("file://{}/main.ts", project_dir),
             _ => format!("file://{}/main.txt", project_dir),
         }
     };
@@ -1102,6 +1119,9 @@ pub async fn get_references(Json(payload): Json<ReferencesRequest>) -> Json<Refe
         "csharp" => Some(("csharp-ls", vec![])),
         "html" => Some(("vscode-html-language-server", vec!["--stdio"])),
         "css" => Some(("vscode-css-language-server", vec!["--stdio"])),
+        "javascript" | "js" | "typescript" | "ts" => {
+            Some(("typescript-language-server", vec!["--stdio"]))
+        }
         _ => None,
     };
 
@@ -1223,6 +1243,9 @@ pub async fn get_hover(Json(payload): Json<HoverRequest>) -> Json<HoverResponse>
         "csharp" => Some(("csharp-ls", vec![])),
         "html" => Some(("vscode-html-language-server", vec!["--stdio"])),
         "css" => Some(("vscode-css-language-server", vec!["--stdio"])),
+        "javascript" | "js" | "typescript" | "ts" => {
+            Some(("typescript-language-server", vec!["--stdio"]))
+        }
         _ => None,
     };
 
@@ -1725,6 +1748,38 @@ pub async fn create_project(
             let _ = fs::write(
                 project_path.join("Gemfile"),
                 "source \"https://rubygems.org\"\n",
+            );
+        }
+        "javascript" | "js" => {
+            let _ = fs::create_dir_all(&project_dir);
+            let _ = fs::write(
+                project_path.join("main.js"),
+                "function main() {\n    console.log(\"Hello, JavaScript!\");\n}\n\nmain();\n",
+            );
+            let _ = fs::write(
+                project_path.join("package.json"),
+                format!(
+                    "{{\n  \"name\": \"{}\",\n  \"version\": \"1.0.0\",\n  \"description\": \"A new JavaScript project.\",\n  \"main\": \"main.js\",\n  \"scripts\": {{\n    \"start\": \"node main.js\"\n  }}\n}}\n",
+                    name
+                ),
+            );
+        }
+        "typescript" | "ts" => {
+            let _ = fs::create_dir_all(&project_dir);
+            let _ = fs::write(
+                project_path.join("main.ts"),
+                "function main(): void {\n    console.log(\"Hello, TypeScript!\");\n}\n\nmain();\n",
+            );
+            let _ = fs::write(
+                project_path.join("package.json"),
+                format!(
+                    "{{\n  \"name\": \"{}\",\n  \"version\": \"1.0.0\",\n  \"description\": \"A new TypeScript project.\",\n  \"main\": \"main.js\",\n  \"scripts\": {{\n    \"start\": \"ts-node main.ts\",\n    \"build\": \"tsc\"\n  }},\n  \"devDependencies\": {{\n    \"typescript\": \"^5.0.0\",\n    \"@types/node\": \"^20.0.0\"\n  }}\n}}\n",
+                    name
+                ),
+            );
+            let _ = fs::write(
+                project_path.join("tsconfig.json"),
+                "{\n  \"compilerOptions\": {\n    \"target\": \"ES2020\",\n    \"module\": \"commonjs\",\n    \"strict\": true,\n    \"esModuleInterop\": true,\n    \"outDir\": \"dist\",\n    \"rootDir\": \".\"\n  },\n  \"include\": [\"**/*.ts\"]\n}\n",
             );
         }
         _ => {

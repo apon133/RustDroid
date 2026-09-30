@@ -378,6 +378,8 @@ fn resolve_terminal_command(project_dir: &str, lang: &str, file_path: Option<&st
         "swift" => "swift run".to_string(),
         "scala" => "scala run".to_string(),
         "haskell" => "runhaskell main.hs".to_string(),
+        "javascript" | "js" => "node main.js".to_string(),
+        "typescript" | "ts" => "ts-node main.ts || npx tsc && node main.js".to_string(),
         other => format!("echo 'No run command configured for {}'", other),
     }
 }

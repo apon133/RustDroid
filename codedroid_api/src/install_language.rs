@@ -247,6 +247,12 @@ fn get_spec(lang: &str) -> Option<LangSpec> {
             post_install: &[&["gem", "install", "solargraph"]],
             check_bin: "ruby",
         }),
+        "javascript" | "typescript" | "js" | "ts" => Some(LangSpec {
+            termux_pkgs: &["nodejs"],
+            alpine_pkgs: &["nodejs", "npm"],
+            post_install: &[&["npm", "install", "-g", "typescript", "typescript-language-server"]],
+            check_bin: "typescript-language-server",
+        }),
         "dart" => Some(LangSpec {
             termux_pkgs: &["dart"],
             alpine_pkgs: &["dart"],
@@ -707,6 +713,10 @@ pub async fn delete_language_handler(
             }
             "dart" => {
                 let _ = std::fs::remove_dir_all(format!("{}/.pub-cache", home));
+            }
+            "javascript" | "typescript" | "js" | "ts" => {
+                let _ = std::fs::remove_dir_all(format!("{}/.npm-global/lib/node_modules/typescript-language-server", home));
+                let _ = std::fs::remove_dir_all(format!("{}/.npm-global/lib/node_modules/typescript", home));
             }
             "csharp" => {
                 let _ = std::fs::remove_dir_all(format!("{}/.dotnet", home));

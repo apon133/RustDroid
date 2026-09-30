@@ -110,6 +110,8 @@ pub fn lang_icon(lang: &str) -> &'static str {
         "kotlin" => "/assets/icons/kotlin.svg",
         "swift" => "/assets/icons/swift.svg",
         "ruby" => "/assets/icons/ruby.svg",
+        "javascript" | "js" => "/assets/icons/javascript.svg",
+        "typescript" | "ts" => "/assets/icons/typescript.svg",
         _ => "/assets/icons/generic.svg",
     }
 }
@@ -126,6 +128,8 @@ pub fn lang_color(lang: &str) -> (&'static str, &'static str) {
         "c" | "cpp" => ("#A8B9CC", "rgba(168,185,204,.15)"),
         "csharp" => ("#239120", "rgba(35,145,32,.15)"),
         "ruby" => ("#CC342D", "rgba(204,52,45,.15)"),
+        "javascript" | "js" => ("#F7DF1E", "rgba(247,223,30,.15)"),
+        "typescript" | "ts" => ("#3178C6", "rgba(49,120,198,.15)"),
         _ => ("#007ACC", "rgba(0,122,204,.15)"),
     }
 }
@@ -158,6 +162,8 @@ pub fn project_badge_info(lang: &str, framework: &str) -> (String, &'static str,
             "c" => "C",
             "csharp" => "C#",
             "ruby" => "Ruby",
+            "javascript" | "js" => "JavaScript",
+            "typescript" | "ts" => "TypeScript",
             _ => lang,
         };
         (name.to_string(), color, bg)
