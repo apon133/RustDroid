@@ -1,3 +1,5 @@
+
+
 # CodeDroid — Mobile Code Execution Engine for Android & iOS
 
 <p align="center">
@@ -399,9 +401,9 @@ For detailed configurations, see **[NETWORK_ACCESS.md](./docs/NETWORK_ACCESS.md)
         ```
     *   **Compiling Binary to Root (For Developers)**:
         ```bash
-        ./run.sh --build
+        ./build_api.sh
         ```
-        *This compiles the API and places it in the root for direct run.*
+        *This compiles the API, places the `codedroid-api` binary in the repository root, and starts the server.*
     In another session, start the Trunk Web IDE specifying bindings:
     ```bash
     cd codedroid_frontend && trunk serve --port 8082 --address 0.0.0.0
